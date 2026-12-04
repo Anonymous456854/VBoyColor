@@ -95,8 +95,12 @@ namespace
 #else
         localtime_r(&t, &tmv);
 #endif
-        char buf[6]; // "HH:MM\0"
-        std::snprintf(buf, sizeof(buf), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+        // Local 12-hour clock with an explicit AM/PM marker. Avoid %p
+        // so the label is consistent across Windows and headset locales.
+        const int hour12 = tmv.tm_hour % 12 == 0 ? 12 : tmv.tm_hour % 12;
+        char buf[16]; // e.g. "12:07 AM"
+        std::snprintf(buf, sizeof(buf), "%d:%02d %s", hour12, tmv.tm_min,
+                      tmv.tm_hour < 12 ? "AM" : "PM");
         return buf;
     }
 
@@ -1014,12 +1018,18 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
                         kMenuSelectionColor);
     }
 
-    // The clock (and battery).
-    std::string status = CurrentTimeString();
+    // Make the lower-left clock easy to read in VR: titleFont is 14 menu
+    // units, just over twice the previous 6.5-unit caption font. Keeping
+    // the battery on a separate small line avoids running past the sidebar.
+    const std::string clock = CurrentTimeString();
+    ui.DrawText(m_resources.titleFont, clock, kLogoX,
+                TextY(ui, m_resources.titleFont, kMenuHeight - 18.0f), 1.0f, kMenuTextColor);
     if (m_batteryPercent >= 0 && m_batteryPercent <= 100)
-        status += "  \xC2\xB7  Battery " + std::to_string(m_batteryPercent) + "%";
-    ui.DrawText(m_resources.captionFont, status, kLogoX, TextY(ui, m_resources.captionFont, kMenuHeight - 10.0f), 1.0f,
-                kMenuDimTextColor);
+    {
+        const std::string battery = "Battery " + std::to_string(m_batteryPercent) + "%";
+        ui.DrawText(m_resources.captionFont, battery, kLogoX,
+                    TextY(ui, m_resources.captionFont, kMenuHeight - 5.5f), 1.0f, kMenuDimTextColor);
+    }
 }
 
 void AppMenu::RenderContent(UiRenderer &ui)
