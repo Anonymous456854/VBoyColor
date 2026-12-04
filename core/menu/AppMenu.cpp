@@ -916,12 +916,17 @@ void AppMenu::DrawHints(UiRenderer &ui)
         // while reusing their icon IDs for clickable footer hit-testing.
         if (hint.icon == UiIconId::MapTriggerLeft || hint.icon == UiIconId::MapTriggerRight)
         {
-            ui.DrawQuadRounded(x, centerY - kIcon / 2.0f, kIcon, kIcon, kMenuTextColor, kIcon / 2.0f);
+            // A/B's atlas artwork has built-in transparent padding. Match
+            // its visible 8px diameter rather than filling the 10px slot.
+            constexpr float kKeycapDiameter = 8.0f;
+            ui.DrawQuadRounded(x + (kIcon - kKeycapDiameter) / 2.0f,
+                               centerY - kKeycapDiameter / 2.0f,
+                               kKeycapDiameter, kKeycapDiameter, kMenuTextColor, kKeycapDiameter / 2.0f);
             const char *letter = hint.icon == UiIconId::MapTriggerRight ? "R" : "L";
-            const UiFontHandle keyFont = m_resources.cardBoldFont;
+            const UiFontHandle keyFont = m_resources.captionFont;
             const float textW = ui.GetTextWidth(keyFont, letter);
-            ui.DrawText(keyFont, letter, x + (kIcon - textW) / 2.0f, TextY(ui, keyFont, centerY),
-                        1.0f, kMenuSidebarColor);
+            ui.DrawText(keyFont, letter, x + (kIcon - textW) / 2.0f,
+                        TextY(ui, keyFont, centerY), 1.0f, kMenuSidebarColor);
         }
         else
             m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
@@ -1016,8 +1021,16 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
             SupportPage::DrawCoffeeCup(ui, 12.0f, y, kNavIconSize, color);
         else
             m_icons.Draw(ui, kIcons[i], 12.0f, y, kNavIconSize, 1.0f, color);
-        const UiFontHandle font = (cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont;
-        ui.DrawText(font, kNames[i], 27.0f, TextY(ui, font, y + kNavIconSize / 2.0f), 1.0f, color);
+        // "Achievements" is longer than the other page titles and needs
+        // the smaller card font to stay inside the 86-unit sidebar.
+        const UiFontHandle font =
+            i == SidebarAchievements
+                ? ((cursor || on) ? m_resources.cardBoldFont : m_resources.cardFont)
+                : ((cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont);
+        // The confirm subtitle shares this item with the title. Raise the
+        // title slightly in BOTH "Close game" and "Quit" confirmation rows.
+        const float titleCenterY = y + (i == m_confirmItem ? 4.0f : kNavIconSize / 2.0f);
+        ui.DrawText(font, kNames[i], 27.0f, TextY(ui, font, titleCenterY), 1.0f, color);
         if (i == SidebarResume && enabled)
         {
             // The game it goes back to.
@@ -1031,8 +1044,12 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
                         kMenuDimTextColor);
         }
         if (i == m_confirmItem)
-            ui.DrawText(m_resources.captionFont, "Press again", 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
-                        kMenuSelectionColor);
+        {
+            // Previously centered at y+15, where it collided with the
+            // highlighted row's lower border. Move it inside the fill.
+            ui.DrawText(m_resources.captionFont, "Press again", 27.0f,
+                        TextY(ui, m_resources.captionFont, y + 12.5f), 1.0f, kMenuSelectionColor);
+        }
     }
 
     // Make the lower-left clock easy to read in VR: titleFont is 14 menu
