@@ -68,8 +68,10 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             Navigate(gameControlsPage, 1);
         };
         m_menu.MenuItems.push_back(m_grid);
-        m_menu.YPress = [this]() { ToggleView(); };
-        m_menu.XPress = [this]() { ToggleSort(); };
+        // GPA's real Virtual Boy right trigger = R shoulder, left = L.
+        // Keep gameplay bindings untouched; these are Library-only actions.
+        m_menu.RPress = [this]() { ToggleView(); };
+        m_menu.LPress = [this]() { ToggleSort(); };
         ui.EnsureGlyphsForText(resources.cardFont, std::string(kSortAz) + kSortRecent + kFilterAll + kArLabel);
         ui.EnsureGlyphsForText(resources.bodyFont, std::string(kNoPacks) + kLookingForPacks);
     }
@@ -127,8 +129,8 @@ std::vector<MenuHint> LibraryPage::Hints() const
         return {{UiIconId::ButtonA, "Select"}, {UiIconId::ButtonB, back}};
     return {{UiIconId::ButtonA, "Play"},
             {UiIconId::ButtonB, back},
-            {UiIconId::ButtonY, m_grid->IsListView() ? "Card view" : "List view"},
-            {UiIconId::ButtonX, m_library->IsSortRecent() ? "A\xE2\x80\x93Z" : "Recent first"}};
+            {UiIconId::MapTriggerRight, m_grid->IsListView() ? "Card view" : "List view"},
+            {UiIconId::MapTriggerLeft, m_library->IsSortRecent() ? "A\xE2\x80\x93Z" : "Recent first"}};
 }
 
 void LibraryPage::OnShow()

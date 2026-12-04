@@ -93,6 +93,23 @@ public:
     // own pages.
     void SetBackPress(std::function<void()> back) { m_menu.BackPress = std::move(back); }
     bool HasBackAction() const { return static_cast<bool>(m_menu.BackPress); }
+    // The footer shortcuts can also be clicked with a mouse or VR pointer.
+    void PressL()
+    {
+        if (m_menu.LPress)
+        {
+            const auto press = m_menu.LPress;
+            press();
+        }
+    }
+    void PressR()
+    {
+        if (m_menu.RPress)
+        {
+            const auto press = m_menu.RPress;
+            press();
+        }
+    }
     // B / Y / X clicked in the hints row.
     void PressBack()
     {
