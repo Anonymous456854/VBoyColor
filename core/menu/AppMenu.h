@@ -260,11 +260,9 @@ private:
     GameControls m_gameControls;
 
     ThumbnailLibrary m_thumbnails;
-    // A newer VBoy Color: checked once a few seconds after the start (if
-    // Settings say so - About has the switch), or from About.
+    // Retained only for build-version classification in the development log
+    // setting; no update checks or installation actions are exposed.
     Updater m_updater;
-    float m_sinceStart = 0.0f;
-    bool m_autoChecked = false;
 
     MenuPage *m_currentPage = nullptr;
     MenuPage *m_nextPage = nullptr;
@@ -326,7 +324,6 @@ private:
         bool replaceable = false; // (see AppNotice)
     } m_notice;
     // A newer VBoy Color turned up on the check at start: tell once.
-    bool m_updateNoticeShown = false;
     // Notices of the app's own waiting to show (ShowNotice).
     struct AppNotice
     {

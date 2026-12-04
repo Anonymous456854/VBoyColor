@@ -188,9 +188,9 @@ struct AppSettings
     // eye's picture).
     int screen3D = static_cast<int>(Screen3D::Off);
 
-    // Version 20 (appended): look for a new VBoy Color when the app starts
-    // (About - see core/io/Updater.h).
-    bool checkForUpdates = true;
+    // Version 20 field retained for binary compatibility with saved settings.
+    // This custom fork never checks for or installs upstream updates.
+    bool checkForUpdates = false;
 
     // Version 21 (appended): the window and phone apps have put the
     // gamepad's A/B by position (ButtonMapper::MigrateGamepadAToPosition) -
