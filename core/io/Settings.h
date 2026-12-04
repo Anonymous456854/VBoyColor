@@ -117,7 +117,7 @@ struct AppSettings
     // defaults in place) on a mismatch rather than attempting migration,
     // except from version 11, whose layout is an exact prefix of this one
     // (12 only appended selectedShadePalette) - see Settings.cpp.
-    static constexpr int kVersion = 27;
+    static constexpr int kVersion = 28;
 
     // Move Screen / Follow Head. Only OpenXrApp's quad-layer pose consumes
     // these - meaningless on the flat pc2d debug build.
@@ -224,6 +224,11 @@ struct AppSettings
 
     // Version 27 (appended): the window app's graphics chip (GpuChoice).
     int32_t gpuChoice = static_cast<int32_t>(GpuChoice::Automatic);
+
+    // Version 28 (appended): the VR app can ignore OpenXR hand-controller
+    // pointers and buttons while a USB gamepad still controls the menu.
+    // Enabled by default; does not affect the flat PC app.
+    bool vrHandControllersEnabled = true;
 
     // What the screen should be drawn with (Emulator::DrawScreen's tint/
     // patternIndex) - neutral while a shade palette is active, since its
