@@ -63,6 +63,9 @@ public:
     // open/close the menu with a gamepad at all.
     void SetGamepadMenuButtonPressed(bool pressed) { m_gamepadMenuButtonPressed = pressed; }
 
+    // The PC VR GLFW gamepad poller reads this before polling input.
+    bool VirtualBoyControllerModeEnabled() const { return m_settings.virtualBoyControllerMode; }
+
 private:
     void CreateInstance(const InitInfo &info);
     void InitializeSystem();
@@ -204,6 +207,9 @@ private:
     Emulator m_emulator;
     AppMenu m_appMenu;
     AppSettings m_settings;
+    // Clean original Quest / standard gamepad bindings, never saved.
+    // The user's custom mapping remains in m_settings when mode is OFF.
+    AppSettings m_standardInputSettings;
     // Set by RenderFrame right before RenderScreenLayer/RenderMenuLayer, from
     // xrLocateViews' output - only valid (m_headPoseValid true) on frames
     // where the runtime actually located fresh view poses (see RenderFrame's
