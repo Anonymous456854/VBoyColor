@@ -23,7 +23,7 @@ if not errorlevel 1 (
     pause
     exit /b 1
 )
-"%~dp0VBoyColorVR.exe" --enable-quest-controllers
+start "" /wait "%~dp0VBoyColorVR.exe" --enable-quest-controllers
 if errorlevel 1 (
     echo.
     echo Recovery failed. See the error above; saved mappings were not deliberately reset.
