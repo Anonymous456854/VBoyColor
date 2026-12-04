@@ -1027,9 +1027,11 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
             i == SidebarAchievements
                 ? ((cursor || on) ? m_resources.cardBoldFont : m_resources.cardFont)
                 : ((cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont);
-        // The confirm subtitle shares this item with the title. Raise the
-        // title slightly in BOTH "Close game" and "Quit" confirmation rows.
-        const float titleCenterY = y + (i == m_confirmItem ? 4.0f : kNavIconSize / 2.0f);
+        // Both Resume's game name and the two-step Close game/Quit
+        // confirmation add a second line. Move the title up slightly to
+        // give each subtitle breathing room inside its selected row.
+        const bool twoLines = i == m_confirmItem || (i == SidebarResume && enabled);
+        const float titleCenterY = y + (twoLines ? 4.0f : kNavIconSize / 2.0f);
         ui.DrawText(font, kNames[i], 27.0f, TextY(ui, font, titleCenterY), 1.0f, color);
         if (i == SidebarResume && enabled)
         {
@@ -1040,7 +1042,9 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
                 shown.pop_back();
             if (shown != game)
                 shown += "\xE2\x80\xA6";
-            ui.DrawText(m_resources.captionFont, shown, 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
+            // Keep the game name above the Resume highlight's lower
+            // border, just like the Close game/Quit confirmation subtitle.
+            ui.DrawText(m_resources.captionFont, shown, 27.0f, TextY(ui, m_resources.captionFont, y + 12.5f), 1.0f,
                         kMenuDimTextColor);
         }
         if (i == m_confirmItem)
