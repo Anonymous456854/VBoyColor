@@ -697,7 +697,7 @@ void AppMenu::HandlePointer(float deltaSeconds)
 
     if (py >= kMenuHeight - kHintsHeight)
     {
-        // The hints are buttons too: B, Y and X.
+        // Footer hints can also be clicked, including the Library's L/R.
         for (const HintRect &hint : m_hintRects)
         {
             if (!clicked || p.x < hint.x0 || p.x > hint.x1)
@@ -716,6 +716,10 @@ void AppMenu::HandlePointer(float deltaSeconds)
                 TargetPage()->PressY();
             else if (hint.icon == UiIconId::ButtonX && !m_sidebarFocus && TargetPage())
                 TargetPage()->PressX();
+            else if (hint.icon == UiIconId::MapTriggerRight && !m_sidebarFocus && TargetPage())
+                TargetPage()->PressR();
+            else if (hint.icon == UiIconId::MapTriggerLeft && !m_sidebarFocus && TargetPage())
+                TargetPage()->PressL();
         }
         return;
     }
@@ -907,7 +911,20 @@ void AppMenu::DrawHints(UiRenderer &ui)
     for (const MenuHint &hint : CurrentHints())
     {
         const float x0 = x;
-        m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
+        // Shoulder shortcuts need visible letter keycaps, not the mapping
+        // screen's symbolic L/R trigger icons. Make these unmistakably R/L
+        // while reusing their icon IDs for clickable footer hit-testing.
+        if (hint.icon == UiIconId::MapTriggerLeft || hint.icon == UiIconId::MapTriggerRight)
+        {
+            ui.DrawQuadRounded(x, centerY - kIcon / 2.0f, kIcon, kIcon, kMenuTextColor, kIcon / 2.0f);
+            const char *letter = hint.icon == UiIconId::MapTriggerRight ? "R" : "L";
+            const UiFontHandle keyFont = m_resources.cardBoldFont;
+            const float textW = ui.GetTextWidth(keyFont, letter);
+            ui.DrawText(keyFont, letter, x + (kIcon - textW) / 2.0f, TextY(ui, keyFont, centerY),
+                        1.0f, kMenuSidebarColor);
+        }
+        else
+            m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
         x += kIcon + kIconGap;
         ui.DrawText(font, hint.label, x, TextY(ui, font, centerY), 1.0f, kMenuDimTextColor);
         x += ui.GetTextWidth(font, hint.label);

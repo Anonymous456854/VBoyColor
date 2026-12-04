@@ -382,6 +382,19 @@ void Menu::Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaS
         const auto xPress = XPress;
         xPress();
     }
+    // The original Virtual Boy's L/R shoulders are reported as gamepad
+    // shoulder bits by the GPA adapter. Unlike the two Quest triggers,
+    // each one is distinct here; don't alter any other menu's mappings.
+    if (RPress && freshPress({{DeviceGamepad, EmuButton_RShoulder}}))
+    {
+        const auto rPress = RPress;
+        rPress();
+    }
+    if (LPress && freshPress({{DeviceGamepad, EmuButton_LShoulder}}))
+    {
+        const auto lPress = LPress;
+        lPress();
+    }
 
     if (ButtonPressed(buttonState, lastButtonState, DeviceGamepad, EmuButton_Up) ||
         ButtonPressed(buttonState, lastButtonState, DeviceGamepad, EmuButton_LeftStickUp) ||

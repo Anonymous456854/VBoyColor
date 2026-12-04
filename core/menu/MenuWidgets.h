@@ -108,6 +108,10 @@ public:
     // The Y / X face buttons (a gamepad's, or the left Quest controller's).
     std::function<void()> YPress;
     std::function<void()> XPress;
+    // Optional L/R shoulder shortcuts (physical Virtual Boy L/R via the
+    // Bliss-Box GPA); only screens that register these handle them.
+    std::function<void()> LPress;
+    std::function<void()> RPress;
 
     // If set, called each Update() instead of normal navigation. The entire
     // capture frame is consumed even when the hook completes, so a captured
