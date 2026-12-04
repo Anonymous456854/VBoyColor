@@ -861,9 +861,11 @@ void OpenXrApp::MenuQuadPose(XrPosef &pose, XrExtent2Df &size) const
 
 void OpenXrApp::UpdateMenuPointer(XrTime time)
 {
-    if (!m_appMenu.IsOpen())
+    if (!m_settings.vrHandControllersEnabled || !m_appMenu.IsOpen())
     {
+        // Clear stale laser selection and trigger edges when turned off.
         m_appMenu.SetPointer(false, 0.0f, 0.0f, false);
+        m_lastTriggers[0] = m_lastTriggers[1] = false;
         return;
     }
     XrPosef menuPose{};
@@ -945,11 +947,21 @@ void OpenXrApp::RenderFrame()
     std::memcpy(m_lastButtonStates, m_buttonStates, sizeof(m_buttonStates));
     m_input.Sync(m_session);
     m_input.GetButtonStates(m_buttonStates);
+    if (!m_settings.vrHandControllersEnabled)
+    {
+        // Ignore both OpenXR Touch hand devices without changing the USB
+        // gamepad slot. Zero previous states to prevent stale press edges.
+        m_buttonStates[ButtonMapper::DeviceLeftTouch] = 0;
+        m_buttonStates[ButtonMapper::DeviceRightTouch] = 0;
+        m_lastButtonStates[ButtonMapper::DeviceLeftTouch] = 0;
+        m_lastButtonStates[ButtonMapper::DeviceRightTouch] = 0;
+    }
     // XrInput always zeroes this slot (see its class comment) - a physical
     // gamepad isn't an OpenXR device, so it's fed in separately.
     m_buttonStates[ButtonMapper::DeviceGamepad] = m_gamepadButtonState;
 
-    const bool menuButtonPressed = m_input.IsMenuButtonPressed() || m_gamepadMenuButtonPressed;
+    const bool menuButtonPressed =
+        (m_settings.vrHandControllersEnabled && m_input.IsMenuButtonPressed()) || m_gamepadMenuButtonPressed;
     if (menuButtonPressed && !m_lastMenuButtonPressed)
         m_appMenu.ToggleOpen();
     m_lastMenuButtonPressed = menuButtonPressed;
@@ -965,6 +977,16 @@ void OpenXrApp::RenderFrame()
 
     UpdateMenuPointer(frameState.predictedDisplayTime);
     m_appMenu.Update(m_buttonStates, m_lastButtonStates, deltaSeconds);
+    // Switching this setting off inside Update() must also stop any hand
+    // input reaching gameplay or input-binding capture that same frame.
+    if (!m_settings.vrHandControllersEnabled)
+    {
+        m_buttonStates[ButtonMapper::DeviceLeftTouch] = 0;
+        m_buttonStates[ButtonMapper::DeviceRightTouch] = 0;
+        m_lastButtonStates[ButtonMapper::DeviceLeftTouch] = 0;
+        m_lastButtonStates[ButtonMapper::DeviceRightTouch] = 0;
+        m_appMenu.SetPointer(false, 0.0f, 0.0f, false);
+    }
     UpdateBatteryPercent(deltaSeconds);
 
     // Mapping capture receives only real, hand-specific controller inputs.

@@ -132,6 +132,17 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
                        { if (*edit) (*edit)(""); }, nullptr, nullptr, UiIconId::Move)
             ->SetValue("Edit");
     }
+    // In VR, let a physical USB Virtual Boy controller work alone: when
+    // disabled, hand-controller pointer and navigation input is suppressed.
+    if (resources.buttonMappingProfile == ButtonMappingProfile::Vr)
+    {
+        auto controllers = list->AddEntry("VR hand controllers", [this](MenuItem *)
+        {
+            m_settings->vrHandControllersEnabled = !m_settings->vrHandControllersEnabled;
+            m_settings->Save(*m_platform);
+        }, nullptr, nullptr, UiIconId::Mapping);
+        controllers->toggle = [this]() { return m_settings && m_settings->vrHandControllersEnabled; };
+    }
     // The window app's hotkeys (and the painting tools' keys).
     if (resources.buttonMappingProfile == ButtonMappingProfile::Desktop)
         list->AddEntry("Hotkeys", [this](MenuItem *)

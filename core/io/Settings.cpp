@@ -55,6 +55,8 @@ namespace
             return offsetof(AppSettings, unused26);
         case 26:
             return offsetof(AppSettings, gpuChoice);
+        case 27:
+            return offsetof(AppSettings, vrHandControllersEnabled);
         default:
             return 0;
         }
