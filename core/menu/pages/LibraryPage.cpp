@@ -70,8 +70,11 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         m_menu.MenuItems.push_back(m_grid);
         // GPA's real Virtual Boy right trigger = R shoulder, left = L.
         // Keep gameplay bindings untouched; these are Library-only actions.
-        m_menu.RPress = [this]() { ToggleView(); };
-        m_menu.LPress = [this]() { ToggleSort(); };
+        m_menu.RPress = [this]() { if (!m_settings || m_settings->virtualBoyControllerMode) ToggleView(); };
+        m_menu.LPress = [this]() { if (!m_settings || m_settings->virtualBoyControllerMode) ToggleSort(); };
+        // Restore the upstream Y/X shortcuts immediately in vanilla mode.
+        m_menu.YPress = [this]() { if (m_settings && !m_settings->virtualBoyControllerMode) ToggleView(); };
+        m_menu.XPress = [this]() { if (m_settings && !m_settings->virtualBoyControllerMode) ToggleSort(); };
         ui.EnsureGlyphsForText(resources.cardFont, std::string(kSortAz) + kSortRecent + kFilterAll + kArLabel);
         ui.EnsureGlyphsForText(resources.bodyFont, std::string(kNoPacks) + kLookingForPacks);
     }
@@ -127,10 +130,13 @@ std::vector<MenuHint> LibraryPage::Hints() const
     const char *back = m_emulator && m_emulator->HasGame() ? "Resume" : "Back";
     if (!m_grid)
         return {{UiIconId::ButtonA, "Select"}, {UiIconId::ButtonB, back}};
+    const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
     return {{UiIconId::ButtonA, "Play"},
             {UiIconId::ButtonB, back},
-            {UiIconId::MapTriggerRight, m_grid->IsListView() ? "Card view" : "List view"},
-            {UiIconId::MapTriggerLeft, m_library->IsSortRecent() ? "A\xE2\x80\x93Z" : "Recent first"}};
+            {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY,
+             m_grid->IsListView() ? "Card view" : "List view"},
+            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX,
+             m_library->IsSortRecent() ? "A\xE2\x80\x93Z" : "Recent first"}};
 }
 
 void LibraryPage::OnShow()

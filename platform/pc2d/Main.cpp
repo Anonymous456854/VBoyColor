@@ -87,7 +87,8 @@ namespace
     // Mapping menu page can actually rebind these - see
     // ApplyDefaultGameplayBindings for the default key<->EmuButton_* slot
     // assignment these physical keys are wired to.
-    uint32_t PollGameplayInput(GLFWwindow *window, const AppSettings &settings, const AppMenu &appMenu)
+    uint32_t PollGameplayInput(GLFWwindow *window, const AppSettings &settings,
+                               const AppSettings &standardSettings, const AppMenu &appMenu)
     {
         using namespace ButtonMapper;
         uint32_t buttonStates[3] = {0, 0, 0};
@@ -95,8 +96,14 @@ namespace
         // (the left stick moves like the D-pad, the triggers press like the bumpers)
         buttonStates[DeviceGamepad] = GamepadCompanionBits(buttonStates[DeviceGamepad]);
         appMenu.ApplyGameplayInputSuppression(buttonStates);
-        const auto &mapping = appMenu.Controls().Buttons(settings); // (the game's own, if it has one)
-        uint32_t result = TranslateToVBBitmask(buttonStates, mapping);
+        // Keep all custom and per-game mappings intact while vanilla mode
+        // temporarily uses the platform's clean default buttons.
+        const MappedButtons *mapping = settings.virtualBoyControllerMode
+                                            ? appMenu.Controls().Buttons(settings)
+                                            : standardSettings.vbButtons;
+        uint32_t result = settings.virtualBoyControllerMode
+                              ? TranslateToVBBitmask(buttonStates, appMenu.Controls().Buttons(settings))
+                              : TranslateToVBBitmask(buttonStates, standardSettings.vbButtons);
         // The menu's select/back keys (see PollDesktopButtonState) still read
         // as pressed on the frame the menu closes - drop them until release,
         // same as the bitmask suppression above does for the other devices.
@@ -117,12 +124,15 @@ namespace
 
     // Button mapping's Menu row (ButtonMapper::MenuSlot): its gamepad
     // button or key is down.
-    bool MappedMenuDown(GLFWwindow *window, const AppSettings &settings, const AppMenu &appMenu)
+    bool MappedMenuDown(GLFWwindow *window, const AppSettings &settings,
+                        const AppSettings &standardSettings, const AppMenu &appMenu)
     {
         using namespace ButtonMapper;
         uint32_t buttonStates[3] = {0, 0, 0};
         buttonStates[DeviceGamepad] = GamepadCompanionBits(PollDesktopGamepads().bits);
-        const MappedButtons &menu = MenuBindings(appMenu.Controls().Buttons(settings), settings.vbButtons);
+        const MappedButtons &menu = settings.virtualBoyControllerMode
+                                        ? MenuBindings(appMenu.Controls().Buttons(settings), settings.vbButtons)
+                                        : MenuBindings(standardSettings.vbButtons, standardSettings.vbButtons);
         if (MenuButtonDown(buttonStates, menu))
             return true;
         for (const MappedButton &binding : menu.Buttons)
@@ -509,6 +519,11 @@ int main(int argc, char **argv)
     if (settings.logWindow && std::string(kVersionString).find("-dev.") != std::string::npos) // (development builds only)
         platform.ShowLogWindow(true);
     ApplyDefaultGameplayBindings(settings);
+    // Never save this default profile: turning VB mode back ON restores
+    // custom settings and all the user's per-game bindings unchanged.
+    AppSettings standardSettings;
+    ApplyDefaultGameplayBindings(standardSettings);
+    SetVirtualBoyControllerMode(settings.virtualBoyControllerMode);
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFence acquireFence = VK_NULL_HANDLE;
@@ -663,6 +678,8 @@ int main(int argc, char **argv)
         while (!glfwWindowShouldClose(window) && !platform.RestartRequested() && !platform.QuitRequested())
         {
             glfwPollEvents();
+            // The Settings toggle may have changed during the prior frame.
+            SetVirtualBoyControllerMode(settings.virtualBoyControllerMode);
 
             // Minimized (0x0 framebuffer) - a zero-extent swapchain is
             // invalid, so just wait for the window to become usable again
@@ -753,7 +770,7 @@ int main(int argc, char **argv)
             tabWasPressed = padMenu;
             // The menu's own button (Button mapping > Menu) opens it from a
             // game - it doesn't close it (the button may be one the menu uses).
-            const bool mappedMenu = !g_typing && MappedMenuDown(window, settings, appMenu);
+            const bool mappedMenu = !g_typing && MappedMenuDown(window, settings, standardSettings, appMenu);
             if (mappedMenu && !mappedMenuWasDown && !appMenu.IsOpen() && emulator.HasGame())
                 appMenu.Show();
             mappedMenuWasDown = mappedMenu;
@@ -966,7 +983,7 @@ int main(int argc, char **argv)
             if (!appMenu.IsOpen())
             {
                 // (no game input while Alt is held: Alt+Enter toggles fullscreen, not Start)
-                emulator.SetGameplayInput(altDown ? 0 : PollGameplayInput(window, settings, appMenu) | touchBits);
+                emulator.SetGameplayInput(altDown ? 0 : PollGameplayInput(window, settings, standardSettings, appMenu) | touchBits);
                 emulator.RunFrame(deltaSeconds);
             }
 

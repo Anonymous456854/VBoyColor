@@ -37,6 +37,7 @@ namespace
 {
     using namespace ButtonMapper;
     constexpr float kDeadzone = 0.5f;
+    bool g_virtualBoyControllerMode = true;
 
     bool IsGpaControllerName(const char *rawName)
     {
@@ -60,7 +61,7 @@ namespace
             // GPA adapters must use their physical Virtual Boy raw layout,
             // even when GLFW thinks they match a standard gamepad.
             GLFWgamepadstate pad{};
-            if (IsGpaControllerName(glfwGetJoystickName(jid)) ||
+            if ((g_virtualBoyControllerMode && IsGpaControllerName(glfwGetJoystickName(jid))) ||
                 !glfwJoystickIsGamepad(jid) || !glfwGetGamepadState(jid, &pad))
                 continue;
             auto button = [&](int glfwButton, int emuButton)
@@ -143,7 +144,8 @@ namespace
         for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid)
         {
             const bool isBlissBox = IsGpaControllerName(glfwGetJoystickName(jid));
-            if (!glfwJoystickPresent(jid) || (!isBlissBox && glfwJoystickIsGamepad(jid)))
+            if (!glfwJoystickPresent(jid) || (isBlissBox && !g_virtualBoyControllerMode) ||
+                (!isBlissBox && glfwJoystickIsGamepad(jid)))
             {
                 rightAxesChecked[jid] = false;
                 continue; // standard controllers are already handled by FromGlfw
@@ -330,6 +332,13 @@ namespace
     }
 #endif
 } // namespace
+
+void SetVirtualBoyControllerMode(bool enabled)
+{
+    g_virtualBoyControllerMode = enabled;
+    if (!enabled)
+        ButtonMapper::SetGpaAdapterActive(false);
+}
 
 DesktopGamepad PollDesktopGamepads()
 {

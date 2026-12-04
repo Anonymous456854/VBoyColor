@@ -93,6 +93,7 @@ int main()
                 if (gamepads)
                 {
                     glfwPollEvents(); // (pads plugged in or out)
+                    SetVirtualBoyControllerMode(app.VirtualBoyControllerModeEnabled());
                     const DesktopGamepad pad = PollDesktopGamepads();
                     app.SetGamepadButtonState(pad.bits);
                     app.SetGamepadMenuButtonPressed(pad.menu);
