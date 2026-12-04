@@ -11,5 +11,10 @@ struct DesktopGamepad
     bool menu = false; // the Guide button, or Back + Start together
 };
 
+// When OFF, treat devices using the normal gamepad path and ignore
+// unmapped GPA raw input; the headset Touch controllers remain available.
+// This does not change any physical button mapping saved in settings.
+void SetVirtualBoyControllerMode(bool enabled);
+
 // Every connected pad, all at once (their buttons together). Once a frame.
 DesktopGamepad PollDesktopGamepads();
