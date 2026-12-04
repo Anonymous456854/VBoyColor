@@ -580,8 +580,7 @@ float AppMenu::SidebarItemHeight(int item) const
 {
     if (!SidebarVisible(item))
         return 0.0f;
-    return kNavPitch + ((item == SidebarResume && SidebarEnabled(SidebarResume)) ||
-                                (item == SidebarAbout && m_updater.UpdateAvailable()) || item == m_confirmItem
+    return kNavPitch + ((item == SidebarResume && SidebarEnabled(SidebarResume)) || item == m_confirmItem
                             ? kNavSubtitleExtra
                             : 0.0f);
 }
@@ -775,32 +774,6 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
         m_confirmSeconds -= deltaSeconds;
         if (m_confirmSeconds <= 0.0f || !m_open || !m_sidebarFocus || m_sidebarCursor != m_confirmItem)
             m_confirmItem = -1;
-    }
-
-    // A newer VBoy Color: one look a few seconds in (a development build
-    // only when asked - see Updater).
-    m_updater.Update();
-    m_sinceStart += deltaSeconds;
-    if (!m_autoChecked && m_sinceStart > 3.0f)
-    {
-        if (!m_resources.settings || !m_resources.settings->checkForUpdates || m_updater.IsDevBuild() || !m_updater.Supported())
-            m_autoChecked = true;
-        else
-        {
-            m_updater.Check();
-            m_autoChecked = m_updater.GetState() != Updater::State::Idle; // (else the download slot was busy - next frame)
-        }
-    }
-    // ... and when that check finds one, a notice says so (once).
-    if (m_autoChecked && !m_updateNoticeShown && m_updater.GetState() == Updater::State::Available && !m_updater.IsDevBuild())
-    {
-        m_updateNoticeShown = true;
-        Achievements::Notice notice;
-        notice.caption = "Update available";
-        notice.title = "VBoy Color " + m_updater.LatestName() + " is out";
-        notice.text = "About > Update installs it";
-        notice.seconds = 7.0f;
-        m_appNotices.push_back({std::move(notice), UiIconId::Load, false});
     }
 
     if (m_open && m_pendingPage)
@@ -1038,9 +1011,6 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         }
         if (i == m_confirmItem)
             ui.DrawText(m_resources.captionFont, "Press again", 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
-                        kMenuSelectionColor);
-        if (i == SidebarAbout && m_updater.UpdateAvailable())
-            ui.DrawText(m_resources.captionFont, "Update available", 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
                         kMenuSelectionColor);
     }
 
