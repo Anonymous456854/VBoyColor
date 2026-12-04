@@ -138,7 +138,12 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
     {
         auto controllers = list->AddEntry("VR hand controllers", [this](MenuItem *)
         {
-            m_settings->vrHandControllersEnabled = !m_settings->vrHandControllersEnabled;
+            // In standard mode the Quest controllers must remain available,
+            // even if the user tries to disable them here.
+            if (!m_settings->virtualBoyControllerMode)
+                m_settings->vrHandControllersEnabled = true;
+            else
+                m_settings->vrHandControllersEnabled = !m_settings->vrHandControllersEnabled;
             m_settings->Save(*m_platform);
         }, nullptr, nullptr, UiIconId::Mapping);
         controllers->toggle = [this]() { return m_settings && m_settings->vrHandControllersEnabled; };
@@ -148,6 +153,21 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         list->AddEntry("Hotkeys", [this](MenuItem *)
                        { if (hotkeysPage) Navigate(hotkeysPage, 1); }, nullptr, nullptr, UiIconId::Mapping)
             ->opensPage = true;
+    // Below Hotkeys on the desktop; in the VR app (which has no
+    // Hotkeys page), directly below VR hand controllers.
+    if (resources.buttonMappingProfile != ButtonMappingProfile::Phone)
+    {
+        auto mode = list->AddEntry("Virtual Boy controller mode", [this](MenuItem *)
+        {
+            m_settings->virtualBoyControllerMode = !m_settings->virtualBoyControllerMode;
+            // Always leave at least the Quest hand controls available
+            // when the original gamepad behavior is selected.
+            if (!m_settings->virtualBoyControllerMode)
+                m_settings->vrHandControllersEnabled = true;
+            m_settings->Save(*m_platform);
+        }, nullptr, nullptr, UiIconId::Mapping);
+        mode->toggle = [this]() { return m_settings && m_settings->virtualBoyControllerMode; };
+    }
     // (a flat window or phone has no screen to place)
     if (resources.buttonMappingProfile == ButtonMappingProfile::Vr)
         list->AddEntry("Adjust screen", [this](MenuItem *)
