@@ -6,21 +6,64 @@
 #include "app/OpenXrApp.h"
 #include "desktop/DesktopGamepad.h"
 #include "desktop/DesktopPlatform.h"
+#include "io/Settings.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 
-int main()
+// Recovery runs without GLFW, OpenXR or a connected headset. Only the
+// Quest hand-controller enable flag is changed: all gameplay mappings,
+// colors, game-specific preferences, and controller mode remain intact.
+int main(int argc, char **argv)
 {
     // Unbuffered stdout/stderr so logs show up immediately even when
     // redirected to a file (buffered-until-exit output made earlier
     // debugging in this session confusing).
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
+
+    // Used by "Enable Quest Controllers (Emergency).cmd" in the Windows
+    // package. Handle this BEFORE the app's VR/gamepad initialization so
+    // the player can recover from a menu lockout with no headset attached.
+    if (argc == 2 && std::strcmp(argv[1], "--enable-quest-controllers") == 0)
+    {
+        DesktopPlatform platform("settings-vr.dat");
+        AppSettings settings;
+        if (!settings.Load(platform))
+        {
+            // No VR file at all means the built-in defaults already enable
+            // Quest controllers. A corrupt/unreadable existing file must
+            // not be overwritten, or saved mappings might be lost.
+            if (!platform.RomsFileExists(platform.SettingsFileName(), true))
+            {
+                std::puts("No VR settings file found. Quest controllers are ON by default.");
+                return 0;
+            }
+            std::fprintf(stderr, "ERROR: Existing VR settings could not be read. No changes made.\n");
+            return 1;
+        }
+
+        settings.vrHandControllersEnabled = true;
+        settings.Save(platform);
+        // Save() is best-effort. Read the VR-specific file back so the
+        // recovery script never falsely reports success on write failure.
+        AppSettings verified;
+        if (!platform.RomsFileExists(platform.SettingsFileName(), true) ||
+            !verified.Load(platform) || !verified.vrHandControllersEnabled)
+        {
+            std::fprintf(stderr, "ERROR: Could not save Quest controller recovery.\n");
+            return 1;
+        }
+        std::puts("SUCCESS: Quest hand controllers and menu pointers are enabled.");
+        std::puts("All custom Virtual Boy button mappings are preserved.");
+        std::puts("Start VBoyColorVR.exe normally to use the restored controllers.");
+        return 0;
+    }
 
     // Ignore stdin EOF (e.g. when launched from a script/IDE with redirected
     // stdin) instead of treating it as an immediate quit request - learned
