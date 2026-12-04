@@ -117,7 +117,7 @@ struct AppSettings
     // defaults in place) on a mismatch rather than attempting migration,
     // except from version 11, whose layout is an exact prefix of this one
     // (12 only appended selectedShadePalette) - see Settings.cpp.
-    static constexpr int kVersion = 28;
+    static constexpr int kVersion = 29;
 
     // Move Screen / Follow Head. Only OpenXrApp's quad-layer pose consumes
     // these - meaningless on the flat pc2d debug build.
@@ -229,6 +229,11 @@ struct AppSettings
     // pointers and buttons while a USB gamepad still controls the menu.
     // Enabled by default; does not affect the flat PC app.
     bool vrHandControllersEnabled = true;
+
+    // Version 29 (appended): separate the physical GPA Virtual Boy pad
+    // from original Quest / standard controller bindings. ON preserves
+    // existing behavior, OFF restores defaults without overwriting mappings.
+    bool virtualBoyControllerMode = true;
 
     // What the screen should be drawn with (Emulator::DrawScreen's tint/
     // patternIndex) - neutral while a shade palette is active, since its
