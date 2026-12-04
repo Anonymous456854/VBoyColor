@@ -246,6 +246,13 @@ void OpenXrApp::Initialize(const InitInfo &info)
     CreateSwapchains();
 
     m_settings.Load(*m_platform); // no-op (defaults stand) on first run/missing file
+    // Protect vanilla mode from old settings where Quest hands were OFF.
+    if (!m_settings.virtualBoyControllerMode && !m_settings.vrHandControllersEnabled)
+    {
+        m_settings.vrHandControllersEnabled = true;
+        m_settings.Save(*m_platform);
+    }
+    ApplyDefaultGameplayBindings(m_standardInputSettings);
     if (m_settings.logWindow && std::string(kVersionString).find("-dev.") != std::string::npos) // (development builds only)
         m_platform->ShowLogWindow(true);
     ApplyDefaultGameplayBindings(m_settings);
@@ -861,7 +868,7 @@ void OpenXrApp::MenuQuadPose(XrPosef &pose, XrExtent2Df &size) const
 
 void OpenXrApp::UpdateMenuPointer(XrTime time)
 {
-    if (!m_settings.vrHandControllersEnabled || !m_appMenu.IsOpen())
+    if ((m_settings.virtualBoyControllerMode && !m_settings.vrHandControllersEnabled) || !m_appMenu.IsOpen())
     {
         // Clear stale laser selection and trigger edges when turned off.
         m_appMenu.SetPointer(false, 0.0f, 0.0f, false);
@@ -947,7 +954,7 @@ void OpenXrApp::RenderFrame()
     std::memcpy(m_lastButtonStates, m_buttonStates, sizeof(m_buttonStates));
     m_input.Sync(m_session);
     m_input.GetButtonStates(m_buttonStates);
-    if (!m_settings.vrHandControllersEnabled)
+    if (m_settings.virtualBoyControllerMode && !m_settings.vrHandControllersEnabled)
     {
         // Ignore both OpenXR Touch hand devices without changing the USB
         // gamepad slot. Zero previous states to prevent stale press edges.
@@ -961,15 +968,19 @@ void OpenXrApp::RenderFrame()
     m_buttonStates[ButtonMapper::DeviceGamepad] = m_gamepadButtonState;
 
     const bool menuButtonPressed =
-        (m_settings.vrHandControllersEnabled && m_input.IsMenuButtonPressed()) || m_gamepadMenuButtonPressed;
+        ((!m_settings.virtualBoyControllerMode || m_settings.vrHandControllersEnabled) && m_input.IsMenuButtonPressed()) ||
+        m_gamepadMenuButtonPressed;
     if (menuButtonPressed && !m_lastMenuButtonPressed)
         m_appMenu.ToggleOpen();
     m_lastMenuButtonPressed = menuButtonPressed;
     // The menu's own button (Button mapping > Menu) opens it from a game.
     {
         uint32_t states[3] = {m_buttonStates[0], m_buttonStates[1], m_buttonStates[2]};
-        const bool mappedMenu = ButtonMapper::MenuButtonDown(
-            states, ButtonMapper::MenuBindings(m_appMenu.Controls().Buttons(m_settings), m_settings.vbButtons));
+        const bool mappedMenu = m_settings.virtualBoyControllerMode
+            ? ButtonMapper::MenuButtonDown(
+                  states, ButtonMapper::MenuBindings(m_appMenu.Controls().Buttons(m_settings), m_settings.vbButtons))
+            : ButtonMapper::MenuButtonDown(
+                  states, ButtonMapper::MenuBindings(m_standardInputSettings.vbButtons, m_standardInputSettings.vbButtons));
         if (mappedMenu && !m_mappedMenuWasDown && !m_appMenu.IsOpen() && m_emulator.HasGame())
             m_appMenu.Show();
         m_mappedMenuWasDown = mappedMenu;
@@ -979,7 +990,7 @@ void OpenXrApp::RenderFrame()
     m_appMenu.Update(m_buttonStates, m_lastButtonStates, deltaSeconds);
     // Switching this setting off inside Update() must also stop any hand
     // input reaching gameplay or input-binding capture that same frame.
-    if (!m_settings.vrHandControllersEnabled)
+    if (m_settings.virtualBoyControllerMode && !m_settings.vrHandControllersEnabled)
     {
         m_buttonStates[ButtonMapper::DeviceLeftTouch] = 0;
         m_buttonStates[ButtonMapper::DeviceRightTouch] = 0;
@@ -1025,9 +1036,13 @@ void OpenXrApp::RenderFrame()
     // while the menu is closed, same reasoning as pc2d's Main.cpp.
     uint32_t gameplayButtonStates[3] = {m_buttonStates[0], m_buttonStates[1], m_buttonStates[2]};
     m_appMenu.ApplyGameplayInputSuppression(gameplayButtonStates);
-    const uint32_t joypadBits = m_appMenu.IsOpen()
-                                    ? 0
-                                    : ButtonMapper::TranslateToVBBitmask(gameplayButtonStates, m_appMenu.Controls().Buttons(m_settings));
+    uint32_t joypadBits = 0;
+    if (!m_appMenu.IsOpen())
+    {
+        joypadBits = m_settings.virtualBoyControllerMode
+            ? ButtonMapper::TranslateToVBBitmask(gameplayButtonStates, m_appMenu.Controls().Buttons(m_settings))
+            : ButtonMapper::TranslateToVBBitmask(gameplayButtonStates, m_standardInputSettings.vbButtons);
+    }
     m_emulator.SetGameplayInput(joypadBits);
     // Before RunFrame, and even while paused: a palette change from the
     // menu re-colors the frame already on screen (see SetShadePalette).
