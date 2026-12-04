@@ -12,7 +12,6 @@
 #include "io/GameControls.h"
 #include "menu/pages/MoveScreenPage.h"
 #include "menu/pages/FolderPage.h"
-#include "menu/pages/AboutPage.h"
 #include "menu/pages/AchievementsPage.h"
 #include "menu/pages/TextInputPage.h"
 #include "menu/pages/HotkeysPage.h"
@@ -31,8 +30,8 @@ struct AppSettings;
 class Platform;
 
 // Top-level menu system: a sidebar on the left (the VBoy Color logo, the
-// pages - Library, Resume, Save states, Settings, About - then Close game and
-// Quit where they apply, and the clock)
+// pages - Resume, Library, Save states, Achievements, Settings, Support,
+// then Close game and Quit where they apply, and the clock)
 // and the current page right of it, with the button hints along the bottom.
 // The focus is either in the sidebar (Up/Down pick a page, which shows
 // right away; A/Right go into it) or in the page (Left at its edge, or B,
@@ -60,9 +59,8 @@ public:
         SidebarSaveStates,
         SidebarAchievements,
         SidebarSettings,
-        SidebarAbout,
-        SidebarCloseGame, // (while a game runs: back to the library, nothing running)
         SidebarSupport,   // (a coffee, and Yuno's Adventure)
+        SidebarCloseGame, // (while a game runs: back to the library, nothing running)
         SidebarQuit,      // (where the app can close itself - Platform::CanQuit)
         SidebarCount
     };
@@ -252,7 +250,6 @@ private:
     MoveScreenPage m_moveScreenPage;
     FolderPage m_folderPage;
     GameControlsPage m_gameControlsPage;
-    AboutPage m_aboutPage;
     AchievementsPage m_achievementsPage;
     TextInputPage m_textInputPage;
     HotkeysPage m_hotkeysPage;
