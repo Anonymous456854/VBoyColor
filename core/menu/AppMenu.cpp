@@ -51,7 +51,7 @@ namespace
 
     // The sidebar's pages.
     constexpr float kNavTop = 46.0f;
-    constexpr float kNavPitch = 18.0f; // (room for Close game, Support and Quit above the clock)
+    constexpr float kNavPitch = 18.0f; // sidebar rows compact automatically when About is removed
     constexpr float kNavSubtitleExtra = 7.0f; // (Resume shows the game under it)
     constexpr float kNavIconSize = 10.0f;
     // A notice over the game (an achievement unlocked), in the menu's logical units.
@@ -334,8 +334,8 @@ void AppMenu::RebuildLogo(UiRenderer &ui)
 void AppMenu::InitPages(UiRenderer &ui)
 {
     MenuPage *pages[] = {&m_libraryPage,      &m_saveStatesPage, &m_settingsPage, &m_emulatorButtonMapPage,
-                         &m_moveScreenPage,   &m_folderPage,     &m_gameControlsPage, &m_aboutPage,
-                         &m_achievementsPage, &m_textInputPage,  &m_hotkeysPage,      &m_supportPage};
+                         &m_moveScreenPage,   &m_folderPage,     &m_gameControlsPage, &m_achievementsPage,
+                         &m_textInputPage,    &m_hotkeysPage,    &m_supportPage};
     for (MenuPage *page : pages)
     {
         page->Navigate = [this](MenuPage *target, int dir) { StartTransition(target, dir); };
@@ -349,7 +349,6 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_moveScreenPage.sidebarItem = SidebarSettings;
     m_folderPage.sidebarItem = SidebarSettings;
     m_gameControlsPage.sidebarItem = SidebarLibrary;
-    m_aboutPage.sidebarItem = SidebarAbout;
     m_achievementsPage.sidebarItem = SidebarAchievements;
     m_textInputPage.sidebarItem = SidebarAchievements;
     m_hotkeysPage.sidebarItem = SidebarSettings;
@@ -386,7 +385,7 @@ void AppMenu::InitPages(UiRenderer &ui)
     // The sidebar's own pages: B goes back to the game (or the sidebar).
     for (MenuPage *page : {static_cast<MenuPage *>(&m_libraryPage), static_cast<MenuPage *>(&m_saveStatesPage),
                            static_cast<MenuPage *>(&m_achievementsPage), static_cast<MenuPage *>(&m_settingsPage),
-                           static_cast<MenuPage *>(&m_aboutPage), static_cast<MenuPage *>(&m_supportPage)})
+                           static_cast<MenuPage *>(&m_supportPage)})
         page->SetBackPress([this]() { BackFromPage(); });
 }
 
@@ -405,8 +404,6 @@ MenuPage *AppMenu::PageFor(int item)
         return &m_achievementsPage;
     case SidebarSettings:
         return &m_settingsPage;
-    case SidebarAbout:
-        return &m_aboutPage;
     case SidebarSupport:
         return &m_supportPage;
     default:
@@ -892,7 +889,7 @@ std::vector<MenuHint> AppMenu::CurrentHints() const
     std::vector<MenuHint> hints = page->Hints();
     // On the sidebar's own pages B goes back to the game.
     const bool topLevel = page == &m_libraryPage || page == &m_saveStatesPage || page == &m_achievementsPage ||
-                          page == &m_settingsPage || page == &m_aboutPage || page == &m_supportPage;
+                          page == &m_settingsPage || page == &m_supportPage;
     for (MenuHint &hint : hints)
         if (hint.icon == UiIconId::ButtonB && topLevel && game)
             hint.label = "Resume";
@@ -987,12 +984,14 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
     }
 
     // The pages.
-    static constexpr const char *kNames[SidebarCount] = {"Resume", "Library",    "Save states", "Achievements", "Settings",
-                                                         "About",  "Close game", "Support",     "Quit"};
-    // (Support: a cup of coffee, drawn - see SupportPage::DrawCoffeeCup)
-    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume,   UiIconId::RomList, UiIconId::SaveSlot,
-                                                      UiIconId::Trophy,   UiIconId::Settings, UiIconId::Header,
-                                                      UiIconId::Back,     UiIconId::None,     UiIconId::Exit};
+    // Order matches SidebarItem, so Support precedes Close game as requested.
+    // No special-case Y offsets: SidebarItemY compacts the remaining rows.
+    static constexpr const char *kNames[SidebarCount] = {"Resume", "Library", "Save states", "Achievements",
+                                                         "Settings", "Support", "Close game", "Quit"};
+    // Support's coffee-cup icon is custom-drawn in the loop below.
+    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume, UiIconId::RomList, UiIconId::SaveSlot,
+                                                      UiIconId::Trophy, UiIconId::Settings, UiIconId::None,
+                                                      UiIconId::Back, UiIconId::Exit};
     const int active = TargetPage() ? TargetPage()->sidebarItem : -1;
     for (int i = 0; i < SidebarCount; ++i)
     {
