@@ -35,24 +35,41 @@ extern "C" void vbgo_set_warzone_safe_video(bool enabled);
 
 namespace
 {
-    bool IsVirtualWarzone(const std::string &path, const std::string &title)
+    bool IsVirtualWarzone(const std::string &path, const std::string &title,
+                          const std::vector<uint8_t> &rom)
     {
         auto matches = [](const std::string &raw)
         {
             std::string normalized;
+            normalized.reserve(raw.size());
             for (unsigned char c : raw)
                 if (std::isalnum(c))
                     normalized += static_cast<char>(std::tolower(c));
-            // Cover Virtual WarZone filenames with version suffixes. Never
-            // select the separate Ground Zero title or unrelated games.
+            // Do not activate this compatibility experiment for the
+            // distinct Ground Zero title, even if named similarly.
             if (normalized.find("groundzero") != std::string::npos)
                 return false;
-            return normalized.rfind("virtualwarzone", 0) == 0 ||
+            return normalized.find("virtualwarzone") != std::string::npos ||
                    normalized.rfind("warzone", 0) == 0;
         };
+
         const size_t slash = path.find_last_of("/\\#");
         const std::string filename = path.substr(slash == std::string::npos ? 0 : slash + 1);
-        return matches(filename) || matches(title);
+        if (matches(filename) || matches(title))
+            return true;
+
+        // Virtual Boy cartridge headers store a 20-byte game title at
+        // ROM size - 0x220. The ROM's internal title lets this experiment
+        // activate even if the file was renamed (e.g. game.vb).
+        if (rom.size() >= 0x220)
+        {
+            constexpr size_t kTitleLength = 20;
+            const size_t titleOffset = rom.size() - 0x220;
+            const std::string headerTitle(reinterpret_cast<const char *>(rom.data() + titleOffset), kTitleLength);
+            if (matches(headerTitle))
+                return true;
+        }
+        return false;
     }
     // screen_filter.frag's modes past the looks (see LedPrepared there).
     constexpr int kFilterLedPrepared = 3, kFilterLedLit = 4, kFilterLedGlow = 5;
@@ -400,10 +417,10 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
 
     // Use the core's normal timing/drawing hacks for every other ROM.
     // Set this BEFORE retro_load_game, which calls Mednafen's VIP_Init.
-    const bool warzoneSafeVideo = IsVirtualWarzone(romPath, displayName);
+    const bool warzoneSafeVideo = IsVirtualWarzone(romPath, displayName, romBytes);
     vbgo_set_warzone_safe_video(warzoneSafeVideo);
-    if (warzoneSafeVideo)
-        LogLine("[Emulator] Virtual WarZone experiment: instant display and draw skipping disabled");
+    LogLine("[Emulator] Virtual WarZone compatibility test: %s for %s (instant display/draw skipping)",
+            warzoneSafeVideo ? "ENABLED" : "not selected", romPath.c_str());
 
     if (movie)
     {
