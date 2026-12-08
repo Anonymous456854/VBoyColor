@@ -10,8 +10,8 @@ namespace
 {
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
-    constexpr float kLabelHeight = 25.0f;   // name + region under a card
-    constexpr float kListRowHeight = 30.0f; // list view
+    constexpr float kLabelHeight = 34.0f;   // score/category badges, then game name
+    constexpr float kListRowHeight = 53.0f; // square 46-unit art, title, region and badges
     constexpr float kListThumbWidth = 46.0f;
     constexpr const char *kEllipsis = "\xE2\x80\xA6";
 
@@ -35,6 +35,45 @@ namespace
         for (int i = 0; i < 3; ++i)
             ui.DrawQuadRounded(right - kW + 3.6f + i * 5.2f - 0.25f, top + (kH - kDot) / 2.0f, kDot, kDot,
                                WithAlpha(dots[i], alpha), kDot / 2.0f);
+    }
+
+    // Linear red (0) -> yellow (50) -> green (100) ratings.
+    XrColor4f ScoreColor(int score)
+    {
+        const float t = std::clamp(score / 50.0f, 0.0f, 1.0f);
+        if (score <= 50)
+            return {0.94f, 0.26f + 0.58f * t, 0.21f, 1.0f};
+        return {0.94f - 0.60f * (t - 1.0f), 0.84f, 0.21f + 0.14f * (t - 1.0f), 1.0f};
+    }
+
+    // Small readable badges, matching the user's square-cover reference.
+    void DrawMetadata(UiRenderer &ui, const UiMenuResources &r, const ThumbnailLibrary::Game &game,
+                      float x, float y, float maxWidth, float alpha)
+    {
+        constexpr float kBadgeH = 8.5f;
+        const UiFontHandle font = r.captionFont;
+        if (game.score >= 0)
+        {
+            const std::string rating = std::to_string(game.score);
+            const float w = ui.GetTextWidth(font, rating) + 7.0f;
+            ui.DrawQuadRounded(x, y, w, kBadgeH, WithAlpha(ScoreColor(game.score), alpha), 2.2f);
+            ui.DrawText(font, rating, x + 3.5f, TextY(ui, font, y + kBadgeH / 2.0f), 1.0f,
+                        WithAlpha({0.05f, 0.06f, 0.08f, 1.0f}, alpha));
+            x += w + 3.0f;
+            maxWidth -= w + 3.0f;
+        }
+        if (game.tag != ThumbnailLibrary::Tag::None)
+        {
+            const std::string category = ThumbnailLibrary::TagLabel(game.tag);
+            const float w = ui.GetTextWidth(font, category) + 7.0f;
+            if (w <= maxWidth)
+            {
+                ui.DrawQuadRounded(x, y, w, kBadgeH,
+                                   WithAlpha({0.27f, 0.29f, 0.34f, 1.0f}, alpha), 2.2f);
+                ui.DrawText(font, category, x + 3.5f, TextY(ui, font, y + kBadgeH / 2.0f),
+                            1.0f, WithAlpha(kMenuTextColor, alpha));
+            }
+        }
     }
 
     // A soft amber glow and outline around a card (the selected one).
@@ -355,15 +394,16 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
             const UiFontHandle font = sel ? r.bodyBoldFont : r.bodyFont;
             const float lx = tx + tw + 8.0f;
             ui.DrawText(font, title, lx, TextY(ui, font, y + 11.0f), 1.0f, titleColor);
-            ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 21.0f), 1.0f, dim);
+            ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 23.0f), 1.0f, dim);
+            DrawMetadata(ui, r, game, lx, y + 34.0f, cardW - kListThumbWidth - 17.0f, alpha);
             if (game.hasPack)
                 DrawPackBadge(ui, x + cardW - 8.0f, y + (kListRowHeight - 8.0f) / 2.0f, alpha);
         }
         else
         {
             const UiFontHandle font = sel ? r.cardBoldFont : r.cardFont;
-            ui.DrawText(font, title, x + 1.0f, TextY(ui, font, y + thumbH + 7.5f), 1.0f, titleColor);
-            ui.DrawText(r.captionFont, details, x + 1.0f, TextY(ui, r.captionFont, y + thumbH + 15.5f), 1.0f, dim);
+            DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 3.0f, cardW - 2.0f, alpha);
+            ui.DrawText(font, title, x + 1.0f, TextY(ui, font, y + thumbH + 23.0f), 1.0f, titleColor);
         }
     }
 
