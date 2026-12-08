@@ -24,15 +24,14 @@ struct AppSettings;
 // pack - and made again when any of that changes (a new pack, the game's
 // colors changed in Settings, a new version of the app's recipes).
 //
-// By default (Settings > Download box art) the cards show each game's box
-// art instead, downloaded once from libretro's thumbnail collection
-// (github.com/libretro-thumbnails) and kept in the same file - and only a
-// game without one (or with no internet) gets its title screen made, which
-// takes a lot more work than a download.
-//
-// Local cover images are decoded while a game is played (one at a time,
- // off-thread); everything else waits for the menu: making
-// title screens, showing new cards, writing the file.
+// Library cover priority:
+//   1. A matching user-owned roms/BoxArt/<ROM filename stem>.png/.jpg/.jpeg
+//   2. Optional libretro remote cover, only when Download box art is ON
+//   3. Generated square Virtual Boy title-screen fallback.
+// "Make thumbnails again" only rebuilds generated screens; manual images
+// and stored game tags/scores are never changed.
+// Cover images are decoded off-thread. Everything else waits for the menu:
+// generating title screens, showing new cards, writing the cache.
 //
 // Everything else here runs on the render thread (Android's file access
 // needs it); the emulation itself runs on the emulator's own thread.
