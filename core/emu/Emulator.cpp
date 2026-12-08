@@ -30,6 +30,25 @@
 
 namespace
 {
+    // Display-friendly renamed bundled packs. Keep the original ROM stems
+    // as aliases: users don't need to rename any .vb/.vboy ROM to retain
+    // Auto/Multicolor pack support, even for legacy packs without a ROM CRC.
+    // The bundle index is generated from the actual new filenames.
+    std::string BundledPackStem(const std::string &romStem)
+    {
+        if (romStem == "Bound High (Japan) (En) (Proto)")
+            return "Bound High (Proto)";
+        if (romStem == "Innsmouth no Yakata (Japan)")
+            return "Insmouth Mansion (Japan Translated)";
+        if (romStem == "Mario Clash (Japan, USA)")
+            return "Mario Clash (USA)";
+        if (romStem == "Space Invaders - Virtual Collection (Japan)")
+            return "Space Invaders - Virtual Collection (Japan Translated)";
+        if (romStem == "_Virtual Color Breakout (HB)")
+            return "Virtual Color Breakout (HB)";
+        return romStem;
+    }
+
     // screen_filter.frag's modes past the looks (see LedPrepared there).
     constexpr int kFilterLedPrepared = 3, kFilterLedLit = 4, kFilterLedGlow = 5;
 
@@ -1032,6 +1051,7 @@ std::string Emulator::ReloadColorPack()
     }
 
     char summary[512];
+    const std::string bundledPackStem = BundledPackStem(m_romBaseName);
     if (stats.paintings + stats.sheets > 0)
     {
         m_colorPack.FinishImport(stats);
@@ -1066,8 +1086,8 @@ std::string Emulator::ReloadColorPack()
     }
     // Built into the app (Android: the .vbcp files android/app/build.gradle
     // bundles - see colorpacks.dir there); one in the ROMs folder wins.
-    else if (m_colorPack.Deserialize(m_platform->LoadAssetBytes("colorpacks/" + m_romBaseName + ".vbcp")))
-        std::snprintf(summary, sizeof(summary), "Color pack: built-in %s.vbcp (%zu tiles)", m_romBaseName.c_str(),
+    else if (m_colorPack.Deserialize(m_platform->LoadAssetBytes("colorpacks/" + bundledPackStem + ".vbcp")))
+        std::snprintf(summary, sizeof(summary), "Color pack: built-in %s.vbcp (%zu tiles)", bundledPackStem.c_str(),
                       m_colorPack.TileCount());
     // A pack made for this very ROM under another name (the ROM's file was
     // renamed, or comes from another set).
@@ -2046,7 +2066,7 @@ std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::stri
     // the ROM's name, then one made for this ROM (by CRC) under any name.
     if (std::vector<uint8_t> bytes = platform.ReadRomsFile(name + ".vbcp", false); probe.Deserialize(bytes))
         return bytes;
-    if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + name + ".vbcp"); probe.Deserialize(bytes))
+    if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + BundledPackStem(name) + ".vbcp"); probe.Deserialize(bytes))
         return bytes;
     const std::vector<uint8_t> index = platform.LoadAssetBytes("colorpacks/index.txt");
     const std::string text(index.begin(), index.end());
