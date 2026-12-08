@@ -21,7 +21,7 @@ namespace
     constexpr char kArchiveMagic[8] = {'V', 'B', 'C', 'T', 'H', 'U', 'M', '1'};
     // Part of every thumbnail's key: bump it when the thumbnails themselves
     // should change (how they're made or colored), to make them all again.
-    constexpr int kThumbnailFormat = 1;
+    constexpr int kThumbnailFormat = 2; // invalidates old widescreen thumbnail cache
 
     // At most this many saved thumbnails decoded and uploaded per frame.
     constexpr int kDecodesPerFrame = 2;
@@ -193,8 +193,9 @@ void ThumbnailLibrary::Init(UiRenderer &ui, Platform &platform, Emulator &emulat
     m_platform = &platform;
     m_emulator = &emulator;
     m_settings = &settings;
-    m_boxArt = settings.downloadBoxArt;
-    m_sortRecent = settings.librarySortRecent;
+    m_boxArt = true; // Manual local art takes precedence; never download
+    m_sortMode = static_cast<SortMode>(std::clamp(settings.librarySortMode, 0,
+                              static_cast<int>(SortMode::Count) - 1));
     m_onlyPacks = settings.libraryOnlyPacks;
     {
         const std::vector<uint8_t> bytes = platform.ReadRomsFile(kRecentName, true);
@@ -213,7 +214,96 @@ void ThumbnailLibrary::Init(UiRenderer &ui, Platform &platform, Emulator &emulat
         }
     }
     LoadArchive();
+    // Never use covers downloaded by earlier versions; only BoxArt files
+    // supplied by the user. They are reloaded on each app launch.
+    for (auto it = m_saved.begin(); it != m_saved.end();)
+        it = it->first.compare(0, std::strlen(kBoxPrefix), kBoxPrefix) == 0 ? m_saved.erase(it) : std::next(it);
+    LoadMetadata();
     Rescan();
+}
+
+const char *ThumbnailLibrary::TagLabel(Tag tag)
+{
+    switch (tag)
+    {
+    case Tag::Official: return "Official";
+    case Tag::Unreleased: return "Unreleased";
+    case Tag::Homebrew: return "Homebrew";
+    default: return "Unassigned";
+    }
+}
+
+const char *ThumbnailLibrary::SortLabel(SortMode mode)
+{
+    switch (mode)
+    {
+    case SortMode::Recent: return "Recent";
+    case SortMode::Official: return "Official";
+    case SortMode::Unreleased: return "Unreleased";
+    case SortMode::Homebrew: return "Homebrew";
+    case SortMode::Score: return "Score";
+    default: return "A-Z";
+    }
+}
+
+void ThumbnailLibrary::LoadMetadata()
+{
+    m_metadata.clear();
+    const auto bytes = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
+    const std::string content(bytes.begin(), bytes.end());
+    for (size_t begin = 0; begin < content.size();)
+    {
+        size_t end = content.find('\n', begin);
+        if (end == std::string::npos) end = content.size();
+        std::string row = content.substr(begin, end - begin);
+        begin = end + 1;
+        if (!row.empty() && row.back() == '\r') row.pop_back();
+        if (row.empty() || row[0] == '#') continue;
+        const size_t a = row.find('\t');
+        const size_t b = a == std::string::npos ? a : row.find('\t', a + 1);
+        if (a == std::string::npos || b == std::string::npos || a == 0) continue;
+        const std::string name = row.substr(0, a), label = row.substr(a + 1, b - a - 1);
+        Metadata meta;
+        if (label == "Official") meta.tag = Tag::Official;
+        else if (label == "Unreleased") meta.tag = Tag::Unreleased;
+        else if (label == "Homebrew") meta.tag = Tag::Homebrew;
+        int score = -1;
+        if (std::sscanf(row.c_str() + b + 1, "%d", &score) == 1 && score >= 0 && score <= 100)
+            meta.score = score;
+        m_metadata[name] = meta;
+    }
+}
+
+void ThumbnailLibrary::SaveMetadata()
+{
+    std::vector<std::string> names;
+    for (const auto &item : m_metadata) names.push_back(item.first);
+    std::sort(names.begin(), names.end());
+    std::string text = "# VBoy Color portable library metadata v1: ROM filename stem, tag, score (0..100 or blank)\n";
+    for (const std::string &name : names)
+    {
+        const Metadata &m = m_metadata.at(name);
+        if (m.tag == Tag::None && m.score < 0) continue;
+        const char *tag = m.tag == Tag::None ? "" : TagLabel(m.tag);
+        text += name + "\t" + tag + "\t";
+        if (m.score >= 0) text += std::to_string(m.score);
+        text += "\n";
+    }
+    m_platform->WriteRomsFile("BoxArt/metadata.tsv", false, text.data(), text.size());
+}
+
+void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score)
+{
+    if (name.empty()) return;
+    score = std::clamp(score, -1, 100);
+    m_metadata[name] = {tag, score};
+    if (Game *game = Find(name))
+    {
+        game->tag = tag;
+        game->score = score;
+    }
+    SaveMetadata();
+    Sort();
 }
 
 void ThumbnailLibrary::Sort()
@@ -229,11 +319,22 @@ void ThumbnailLibrary::Sort()
                      {
                          if (hidden(a) != hidden(b))
                              return !hidden(a);
-                         if (m_sortRecent)
+                         if (m_sortMode == SortMode::Recent)
                          {
                              const int ra = recentRank(a.rom.name), rb = recentRank(b.rom.name);
-                             if (ra != rb)
-                                 return ra < rb;
+                             if (ra != rb) return ra < rb;
+                         }
+                         if (m_sortMode == SortMode::Official || m_sortMode == SortMode::Unreleased ||
+                             m_sortMode == SortMode::Homebrew)
+                         {
+                             const Tag category = m_sortMode == SortMode::Official ? Tag::Official
+                                   : m_sortMode == SortMode::Unreleased ? Tag::Unreleased : Tag::Homebrew;
+                             if ((a.tag == category) != (b.tag == category)) return a.tag == category;
+                         }
+                         if (m_sortMode == SortMode::Score)
+                         {
+                             if ((a.score >= 0) != (b.score >= 0)) return a.score >= 0;
+                             if (a.score != b.score) return a.score > b.score;
                          }
                          return a.order < b.order;
                      });
@@ -303,11 +404,11 @@ void ThumbnailLibrary::CheckPackNext()
     }
 }
 
-void ThumbnailLibrary::SetSortRecent(bool recent)
+void ThumbnailLibrary::SetSortMode(SortMode mode)
 {
-    if (m_sortRecent == recent)
+    if (mode < SortMode::Az || mode >= SortMode::Count || m_sortMode == mode)
         return;
-    m_sortRecent = recent;
+    m_sortMode = mode;
     Sort();
 }
 
@@ -321,7 +422,7 @@ void ThumbnailLibrary::NotePlayed(const std::string &name)
     for (const std::string &line : m_recent)
         text += line + "\n";
     m_platform->WriteRomsFile(kRecentName, true, text.data(), text.size());
-    if (m_sortRecent)
+    if (m_sortMode == SortMode::Recent)
         Sort();
 }
 
@@ -347,6 +448,8 @@ void ThumbnailLibrary::Rescan()
     m_games.clear();
     m_decodeQueue.clear();
     m_checkQueue.clear();
+    m_localBoxPaths.clear();
+    m_noBoxArt.clear();
     if (!m_platform->HasRomsFolder())
         return;
     for (const RomEntry &rom : m_platform->ScanRoms())
@@ -355,6 +458,20 @@ void ThumbnailLibrary::Rescan()
         game.rom = rom;
         game.order = static_cast<int>(m_games.size());
         SplitName(rom.name, game.title, game.details);
+        if (const auto meta = m_metadata.find(rom.name); meta != m_metadata.end())
+        {
+            game.tag = meta->second.tag;
+            game.score = meta->second.score;
+        }
+        for (const char *extension : {".png", ".jpg", ".jpeg"})
+        {
+            const std::string file = "BoxArt/" + rom.name + extension;
+            if (m_platform->RomsFileExists(file, false))
+            {
+                m_localBoxPaths[rom.name] = file;
+                break;
+            }
+        }
         // Keep what's already showing (and its texture) for games still here.
         for (Game &old : previous)
             if (old.rom.name == rom.name)
@@ -432,7 +549,7 @@ void ThumbnailLibrary::SetBoxArt(bool boxArt)
 
 bool ThumbnailLibrary::WantsBoxArt(const std::string &name) const
 {
-    return m_boxArt && !m_downloadsUnavailable &&
+    return m_boxArt && m_localBoxPaths.count(name) != 0 &&
            std::find(m_noBoxArt.begin(), m_noBoxArt.end(), name) == m_noBoxArt.end();
 }
 
@@ -476,20 +593,26 @@ const ThumbnailLibrary::Saved *ThumbnailLibrary::ShownFor(const std::string &nam
     return title == m_saved.end() ? nullptr : &title->second;
 }
 
+namespace
+{
+    std::vector<uint8_t> MakeBoxArtCard(const std::vector<uint8_t> &bytes, uint32_t width, uint32_t height);
+}
+
 void ThumbnailLibrary::DownloadNext()
 {
+    if (m_card.valid()) return;
     for (const Game &game : m_games)
     {
-        const std::string &name = game.rom.name;
-        if (m_saved.count(kBoxPrefix + name) ||
-            std::find(m_noBoxArt.begin(), m_noBoxArt.end(), name) != m_noBoxArt.end())
+        const auto file = m_localBoxPaths.find(game.rom.name);
+        if (file == m_localBoxPaths.end() || m_saved.count(kBoxPrefix + game.rom.name) ||
+            std::find(m_noBoxArt.begin(), m_noBoxArt.end(), game.rom.name) != m_noBoxArt.end())
             continue;
-        if (!m_platform->StartDownload(BoxArtUrl(name)))
-        {
-            m_downloadsUnavailable = true; // (this platform can't - title screens it is)
-            return;
-        }
-        m_downloading = name;
+        m_card = std::async(std::launch::async,
+                            [name = game.rom.name, path = file->second, platform = m_platform]()
+                            {
+                                const auto bytes = platform->ReadRomsFile(path, false);
+                                return Card{name, MakeBoxArtCard(bytes, kWidth, kHeight)};
+                            });
         return;
     }
 }
@@ -528,7 +651,7 @@ void ThumbnailLibrary::FinishCard()
         return;
     }
     Saved saved;
-    saved.key = "box1";
+    saved.key = "local-square-v1";
     saved.png = std::move(card.png);
     m_saved[kBoxPrefix + card.name] = std::move(saved);
     m_archiveDirty = true;
@@ -556,7 +679,7 @@ void ThumbnailLibrary::Update(bool allowed)
         const bool wasMaking = name == m_making;
         if (wasMaking)
             m_making.clear();
-        if (rgb.size() != static_cast<size_t>(kWidth) * kHeight * 3)
+        if (rgb.size() != static_cast<size_t>(Emulator::kPreviewWidth) * Emulator::kPreviewHeight * 3)
         {
             if (game)
                 game->failed = !game->ready;
@@ -565,7 +688,8 @@ void ThumbnailLibrary::Update(bool allowed)
         Saved saved;
         saved.key = wasMaking ? m_makingKey : std::string();
         saved.hasPack = wasMaking && m_makingHasPack;
-        saved.png = EncodePng(rgb, kWidth, kHeight);
+        const auto square = ComposeBoxArt(rgb.data(), Emulator::kPreviewWidth, Emulator::kPreviewHeight, kWidth, kHeight);
+        saved.png = EncodePng(square, kWidth, kHeight);
         m_saved[name] = std::move(saved);
         m_archiveDirty = true;
         if (game)
@@ -575,7 +699,7 @@ void ThumbnailLibrary::Update(bool allowed)
             bool box = false;
             ShownFor(name, box);
             if (!box) // (its box art stays)
-                Upload(*game, rgb, false);
+                Upload(*game, square, false);
         }
     }
 
@@ -605,27 +729,13 @@ void ThumbnailLibrary::Update(bool allowed)
         ++decoded;
     }
 
-    // Box art, one at a time - menu open or not.
+    // Read manual BoxArt covers off-thread; never contact a server.
     if (m_card.valid())
     {
         if (m_card.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             FinishCard();
     }
-    else if (!m_downloading.empty())
-    {
-        std::vector<uint8_t> bytes;
-        const int state = m_platform->PollDownload(bytes);
-        if (state != 0)
-        {
-            if (state != 1)
-                bytes.clear();
-            m_card = std::async(std::launch::async,
-                                [name = m_downloading, bytes = std::move(bytes)]()
-                                { return Card{name, MakeBoxArtCard(bytes, kWidth, kHeight)}; });
-            m_downloading.clear();
-        }
-    }
-    else if (m_boxArt && !m_downloadsUnavailable)
+    else
         DownloadNext();
 
     // Checks (on a thread of their own): one finished, the next started - and
