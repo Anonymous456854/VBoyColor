@@ -190,6 +190,9 @@ private:
     std::deque<std::string> m_packQueue; // games whose pack is still to check (only while m_onlyPacks)
     bool m_resort = false;
 
+    // After the final local/network cover has been processed, stop scanning
+    // the entire ROM list every frame. Reset on rescan and toggles.
+    bool m_coverScanExhausted = false;
     bool m_boxArt = true; // remote downloads enabled; manual files ALWAYS show
     bool m_downloadsUnavailable = false;
     std::string m_downloading; // remote request in progress

@@ -462,6 +462,7 @@ void ThumbnailLibrary::Rescan()
     m_checkQueue.clear();
     m_localBoxPaths.clear();
     m_noBoxArt.clear();
+    m_coverScanExhausted = false;
     if (!m_platform->HasRomsFolder())
         return;
     for (const RomEntry &rom : m_platform->ScanRoms())
@@ -516,11 +517,32 @@ void ThumbnailLibrary::Rescan()
             m_packQueue.push_back(game.rom.name);
     }
     Sort();
-    // Textures of games no longer in the folder are kept for new ones (the
-    // UI's descriptor pool can't free them).
+    // Recycle GPU textures rather than allocating a new streaming image
+    // every time the Games folder is changed. These form a bounded pool:
+    // the largest number of cards displayed during this app session.
     for (Game &old : previous)
         if (old.texture.IsValid())
             m_spareTextures.push_back(old.texture);
+
+    // Do not indefinitely retain CPU-side JPEG/PNG cache entries for games
+    // no longer in the selected Games folder. This runs only on a rescan,
+    // not every frame, and does not touch any manual BoxArt file or metadata.
+    for (auto it = m_saved.begin(); it != m_saved.end();)
+    {
+        const std::string &key = it->first;
+        const std::string name =
+            key.compare(0, std::strlen(kBoxPrefix), kBoxPrefix) == 0
+                ? key.substr(std::strlen(kBoxPrefix)) : key;
+        const bool belongsToGame = std::any_of(m_games.begin(), m_games.end(),
+                                              [&name](const Game &game) { return game.rom.name == name; });
+        if (!belongsToGame)
+        {
+            it = m_saved.erase(it);
+            m_archiveDirty = true;
+        }
+        else
+            ++it;
+    }
 }
 
 void ThumbnailLibrary::Recheck(const std::string &name)
@@ -552,6 +574,7 @@ void ThumbnailLibrary::SetBoxArt(bool boxArt)
         return;
     m_boxArt = boxArt;
     m_noBoxArt.clear();
+    m_coverScanExhausted = false;
     m_downloadsUnavailable = false; // retry if enabled after a past failure
     for (Game &game : m_games)
     {
@@ -654,20 +677,24 @@ void ThumbnailLibrary::DownloadNext()
     }
 
     // Optional fallback download ONLY for games without manual artwork.
-    if (!m_boxArt || m_downloadsUnavailable)
-        return;
-    for (const Game &game : m_games)
+    if (m_boxArt && !m_downloadsUnavailable)
     {
-        if (m_localBoxPaths.count(game.rom.name) || !WaitingForBoxArt(game.rom.name))
-            continue;
-        if (!m_platform->StartDownload(BoxArtUrl(game.rom.name)))
+        for (const Game &game : m_games)
         {
-            m_downloadsUnavailable = true;
+            if (m_localBoxPaths.count(game.rom.name) || !WaitingForBoxArt(game.rom.name))
+                continue;
+            if (!m_platform->StartDownload(BoxArtUrl(game.rom.name)))
+            {
+                m_downloadsUnavailable = true;
+                break;
+            }
+            m_downloading = game.rom.name;
             return;
         }
-        m_downloading = game.rom.name;
-        return;
     }
+    // No local image to decode or eligible network cover to fetch.
+    // Nothing changes until the folder is rescanned or the toggle changes.
+    m_coverScanExhausted = true;
 }
 
 namespace
@@ -808,7 +835,7 @@ void ThumbnailLibrary::Update(bool allowed)
             m_downloading.clear();
         }
     }
-    else
+    else if (!m_coverScanExhausted)
         DownloadNext();
 
     // Checks (on a thread of their own): one finished, the next started - and
