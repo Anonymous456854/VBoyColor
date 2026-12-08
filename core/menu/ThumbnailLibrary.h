@@ -40,7 +40,12 @@ class ThumbnailLibrary
 {
 public:
     static constexpr uint32_t kWidth = Emulator::kPreviewWidth;
-    static constexpr uint32_t kHeight = Emulator::kPreviewHeight;
+    static constexpr uint32_t kHeight = kWidth; // Square 384x384 cover textures
+
+    enum class Tag { None = 0, Official, Unreleased, Homebrew };
+    enum class SortMode { Az = 0, Recent, Official, Unreleased, Homebrew, Score, Count };
+    static const char *TagLabel(Tag tag);
+    static const char *SortLabel(SortMode mode);
 
     struct Game
     {
@@ -52,6 +57,8 @@ public:
         bool ready = false;   // `texture` shows its thumbnail (or box art)
         bool showingBox = false; // ...its box art
         int order = 0;           // its place A-Z (the ROMs folder's order)
+        Tag tag = Tag::None;
+        int score = -1; // Unrated; 0..100 otherwise
         bool failed = false;  // it couldn't be made
         UiImageHandle texture;
     };
@@ -89,8 +96,11 @@ public:
     void RebuildAll();
     // The games A-Z, or the last played first (then the rest A-Z) - the
     // order Games() lists them in.
-    void SetSortRecent(bool recent);
-    bool IsSortRecent() const { return m_sortRecent; }
+    void SetSortMode(SortMode mode);
+    SortMode GetSortMode() const { return m_sortMode; }
+    void SetSortRecent(bool recent) { SetSortMode(recent ? SortMode::Recent : SortMode::Az); }
+    bool IsSortRecent() const { return m_sortMode == SortMode::Recent; }
+    void SetMetadata(const std::string &name, Tag tag, int score);
     // Only the games with a color pack. Which ones have one is known from
     // last time, and checked again (one game a frame while the menu's open)
     // - so a new pack shows its game within a moment.
@@ -104,7 +114,7 @@ public:
     // Box art instead of title screens (downloaded as needed).
     void SetBoxArt(bool boxArt);
     // Box art is being downloaded right now.
-    bool Downloading() const { return !m_downloading.empty() || m_card.valid(); }
+    bool Downloading() const { return m_card.valid(); }
     // A thumbnail is being made right now.
     bool Making() const { return !m_making.empty(); }
     // Games still to check or make (0: all done) - not counting those
@@ -120,6 +130,8 @@ private:
     };
     void LoadArchive();
     void SaveArchive();
+    void LoadMetadata();
+    void SaveMetadata();
     // Starts checking the next game waiting (see m_check): whether it has a
     // pack, and what its title screen would be made from.
     void CheckNext();
@@ -161,7 +173,11 @@ private:
     void NotePlayed(const std::string &name);
     std::vector<std::string> m_recent;
     std::string m_lastPlayed;
-    bool m_sortRecent = false;
+    SortMode m_sortMode = SortMode::Az;
+    struct Metadata { Tag tag = Tag::None; int score = -1; };
+    std::unordered_map<std::string, Metadata> m_metadata;
+    // Manual covers by exact ROM filename stem (png/jpg/jpeg).
+    std::unordered_map<std::string, std::string> m_localBoxPaths;
     int m_version = 0;
 
     // Only the games with a pack: the others are sorted after them, past
