@@ -87,6 +87,7 @@ void AchievementsPage::Rebuild()
                                          if (!textInput)
                                              return;
                                          textInput->back = this;
+                                          textInput->sidebarItem = sidebarItem; // shared with Game details' score editor
                                          textInput->Open("User name", m_user, false, [this](const std::string &text)
                                                          {
                                                              m_user = text;
@@ -101,6 +102,7 @@ void AchievementsPage::Rebuild()
                                              if (!textInput)
                                                  return;
                                              textInput->back = this;
+                                          textInput->sidebarItem = sidebarItem; // shared with Game details' score editor
                                              textInput->Open("Password", m_password, true, [this](const std::string &text)
                                                              {
                                                                  m_password = text;
