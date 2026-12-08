@@ -36,11 +36,13 @@ public:
     void Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, float moveProgress, float moveDist,
               float fadeProgress) override;
     void HandlePointer(const MenuPointer &pointer) override;
+    void PressExtra() override; // VB Select / Quest left stick click / footer Edit
 
 private:
     void Play(int game);
     void ToggleView();
     void ToggleSort();
+    void EditSelected();
     void ToggleFilter();
     void ToggleAr();
     bool ShowsArChip() const;

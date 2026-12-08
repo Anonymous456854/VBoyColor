@@ -17,7 +17,7 @@ namespace
     constexpr float kChipW = 36.0f, kChipH = 13.0f;
     constexpr float kChipX = kContentRight - kChipW;
     constexpr float kChipY = kPageTitleY + (kPageTitleHeight - kChipH) / 2.0f;
-    constexpr float kSortW = 40.0f;
+    constexpr float kSortW = 50.0f; // Room for the "Unreleased" sort label
     constexpr float kSortX = kChipX - 4.0f - kSortW;
     constexpr float kFilterW = 40.0f;
     constexpr float kFilterX = kSortX - 4.0f - kFilterW;
@@ -75,7 +75,8 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         // Restore the upstream Y/X shortcuts immediately in vanilla mode.
         m_menu.YPress = [this]() { if (m_settings && !m_settings->virtualBoyControllerMode) ToggleView(); };
         m_menu.XPress = [this]() { if (m_settings && !m_settings->virtualBoyControllerMode) ToggleSort(); };
-        ui.EnsureGlyphsForText(resources.cardFont, std::string(kSortAz) + kSortRecent + kFilterAll + kArLabel);
+        ui.EnsureGlyphsForText(resources.cardFont,
+                              std::string(kSortAz) + kSortRecent + "OfficialUnreleasedHomebrewScore" + kFilterAll + kArLabel);
         ui.EnsureGlyphsForText(resources.bodyFont, std::string(kNoPacks) + kLookingForPacks);
     }
     else
@@ -133,10 +134,9 @@ std::vector<MenuHint> LibraryPage::Hints() const
     const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
     return {{UiIconId::ButtonA, "Play"},
             {UiIconId::ButtonB, back},
-            {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY,
-             m_grid->IsListView() ? "Card view" : "List view"},
-            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX,
-             m_library->IsSortRecent() ? "A\xE2\x80\x93Z" : "Recent first"}};
+            {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, "View"},
+            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, "Sort"},
+            {UiIconId::MapSelect, "Edit"}};
 }
 
 void LibraryPage::OnShow()
@@ -155,7 +155,27 @@ void LibraryPage::OnShow()
 void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds)
 {
     MenuPage::Update(buttonState, lastButtonState, deltaSeconds);
+    if (!m_grid || !m_grid->Selected || !m_grid->onOptions)
+        return;
+    using namespace ButtonMapper;
+    const bool vbSelect = (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]) &&
+                          !(lastButtonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]);
+    // Short LEFT thumbstick click on a Quest Touch controller. A long hold
+    // still opens the VR menu as it did before this change.
+    const bool questStick = (buttonState[DeviceLeftTouch] & ButtonMapping[EmuButton_LThumb]) &&
+                            !(lastButtonState[DeviceLeftTouch] & ButtonMapping[EmuButton_LThumb]);
+    if (vbSelect || questStick)
+        EditSelected();
 }
+
+void LibraryPage::EditSelected()
+{
+    if (m_grid && m_grid->onOptions && m_grid->SelectedGame() >= 0 &&
+        m_grid->SelectedGame() < static_cast<int>(m_library->Games().size()))
+        m_grid->onOptions(m_grid->SelectedGame());
+}
+
+void LibraryPage::PressExtra() { EditSelected(); }
 
 void LibraryPage::Play(int game)
 {
@@ -215,12 +235,15 @@ void LibraryPage::ToggleSort()
     const std::string selected = m_grid->SelectedGame() < static_cast<int>(games.size())
                                      ? games[m_grid->SelectedGame()].rom.name
                                      : std::string();
-    m_library->SetSortRecent(!m_library->IsSortRecent());
+    const int next = (static_cast<int>(m_library->GetSortMode()) + 1) %
+                     static_cast<int>(ThumbnailLibrary::SortMode::Count);
+    m_library->SetSortMode(static_cast<ThumbnailLibrary::SortMode>(next));
     m_grid->RefreshLabels();
     m_grid->SetSelectedGame(std::max(0, m_library->IndexOf(selected)), true);
     if (m_settings)
     {
-        m_settings->librarySortRecent = m_library->IsSortRecent();
+        m_settings->librarySortMode = static_cast<int32_t>(m_library->GetSortMode());
+        m_settings->librarySortRecent = m_library->IsSortRecent(); // legacy field
         m_settings->Save(*m_platform);
     }
 }
@@ -289,7 +312,7 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
     }
     // Sort: A-Z or Recent.
     {
-        const char *label = m_library && m_library->IsSortRecent() ? kSortRecent : kSortAz;
+        const char *label = m_library ? ThumbnailLibrary::SortLabel(m_library->GetSortMode()) : kSortAz;
         const UiFontHandle font = m_resources->cardFont;
         ui.DrawQuadRounded(kSortX + ox, kChipY + oy, kSortW, kChipH, WithAlpha(kMenuCardColor, a), kChipH / 2.0f);
         const float tw = ui.GetTextWidth(font, label);

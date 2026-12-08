@@ -102,6 +102,9 @@ public:
             press();
         }
     }
+    // An extra game-specific action in the Library footer (Select / Quest left stick).
+    virtual void PressExtra() {}
+
     void PressR()
     {
         if (m_menu.RPress)

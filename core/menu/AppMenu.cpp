@@ -717,6 +717,8 @@ void AppMenu::HandlePointer(float deltaSeconds)
                 TargetPage()->PressR();
             else if (hint.icon == UiIconId::MapTriggerLeft && !m_sidebarFocus && TargetPage())
                 TargetPage()->PressL();
+            else if (hint.icon == UiIconId::MapSelect && !m_sidebarFocus && TargetPage())
+                TargetPage()->PressExtra();
         }
         return;
     }
