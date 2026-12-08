@@ -49,6 +49,8 @@ private:
     bool HasGames() const;
 
     std::shared_ptr<LibraryGrid> m_grid;
+    // One-shot return marker for score/category/per-game control editing.
+    bool m_returningFromGameDetails = false;
     std::shared_ptr<MenuList> m_emptyList; // (no ROMs folder / no ROMs)
     std::shared_ptr<MenuList::Entry> m_pickEntry;
     ThumbnailLibrary *m_library = nullptr;

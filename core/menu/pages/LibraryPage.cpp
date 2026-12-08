@@ -64,6 +64,10 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             const auto games = m_library->Games();
             if (game < 0 || game >= static_cast<int>(games.size()))
                 return;
+            // The next Library OnShow comes from Game details, not a new
+            // visit from gameplay. The grid already retains ROM selection
+            // and its scroll offset.
+            m_returningFromGameDetails = true;
             gameControlsPage->Open(games[game].rom.name, games[game].title);
             Navigate(gameControlsPage, 1);
         };
@@ -142,9 +146,14 @@ std::vector<MenuHint> LibraryPage::Hints() const
 void LibraryPage::OnShow()
 {
     if (m_grid)
-        m_grid->RefreshLabels(); // (the order may have changed: a game was played)
-    // On the game being played, if any.
-    if (m_grid && m_emulator && m_library)
+        m_grid->RefreshLabels(); // Preserve ROM selection even if scores changed sort order.
+
+    // On normal Library entry, highlight the currently running game. On
+    // return from Game details, preserve the previous selection and scroll:
+    // otherwise the running game can force a jump to the bottom of the list.
+    const bool fromDetails = m_returningFromGameDetails;
+    m_returningFromGameDetails = false;
+    if (!fromDetails && m_grid && m_emulator && m_library)
     {
         const int index = m_library->IndexOf(m_emulator->RomName());
         if (index >= 0)
