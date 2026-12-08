@@ -32,7 +32,7 @@ namespace
     constexpr const char *kSortAz = "A\xE2\x80\x93Z";
     constexpr const char *kSortRecent = "Recent";
     constexpr const char *kMakingText = " \xC2\xB7 making thumbnails\xE2\x80\xA6";
-    constexpr const char *kDownloadingText = " \xC2\xB7 getting box art\xE2\x80\xA6";
+    constexpr const char *kDownloadingText = " \xC2\xB7 loading covers\xE2\x80\xA6";
 
     XrColor4f WithAlpha(XrColor4f c, float alpha)
     {

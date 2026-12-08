@@ -30,8 +30,8 @@ struct AppSettings;
 // game without one (or with no internet) gets its title screen made, which
 // takes a lot more work than a download.
 //
-// Downloads go on while a game is played (one at a time, each made into a
-// card on a thread of its own); everything else waits for the menu: making
+// Local cover images are decoded while a game is played (one at a time,
+ // off-thread); everything else waits for the menu: making
 // title screens, showing new cards, writing the file.
 //
 // Everything else here runs on the render thread (Android's file access
@@ -191,10 +191,8 @@ private:
     std::deque<std::string> m_packQueue; // games whose pack is still to check (only while m_onlyPacks)
     bool m_resort = false;
 
-    bool m_boxArt = false;
-    std::string m_downloading;            // the game whose box art is downloading
-    std::vector<std::string> m_noBoxArt;  // games with none to get (this session)
-    bool m_downloadsUnavailable = false;  // (the platform can't download)
+    bool m_boxArt = true;
+    std::vector<std::string> m_noBoxArt; // missing/invalid local artwork this session
     // A downloaded picture being made into a card (decoded, fitted, encoded
     // as PNG) on a thread of its own, so a game being played never stutters.
     struct Card

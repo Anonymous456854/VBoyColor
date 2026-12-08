@@ -28,31 +28,9 @@ namespace
     // Unsaved thumbnails are written at the latest after this many frames.
     constexpr int kSaveEveryFrames = 1800;
 
-    // Box art: libretro's thumbnails for the Virtual Boy, by No-Intro name
-    // (with &*/:`<>?\| written as _), kept under "box/<name>".
-    constexpr const char *kBoxArtUrl =
-        "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Virtual_Boy/master/Named_Boxarts/";
+    // User-supplied local art is always read from BoxArt/<ROM filename stem>.
+    // Legacy downloaded "box/" archive keys are discarded during Init.
     constexpr const char *kBoxPrefix = "box/";
-
-    std::string BoxArtUrl(const std::string &name)
-    {
-        static constexpr char kHex[] = "0123456789ABCDEF";
-        std::string url = kBoxArtUrl;
-        for (unsigned char c : name + ".png")
-        {
-            if (std::strchr("&*/:`<>?\\|\"", c))
-                c = '_';
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || std::strchr("-_.~", c))
-                url += static_cast<char>(c);
-            else
-            {
-                url += '%';
-                url += kHex[c >> 4];
-                url += kHex[c & 15];
-            }
-        }
-        return url;
-    }
 
     // The box art on a card: fitted whole in the middle, over a blurred,
     // darkened copy of itself filling the rest.
