@@ -117,7 +117,7 @@ struct AppSettings
     // defaults in place) on a mismatch rather than attempting migration,
     // except from version 11, whose layout is an exact prefix of this one
     // (12 only appended selectedShadePalette) - see Settings.cpp.
-    static constexpr int kVersion = 29;
+    static constexpr int kVersion = 30;
 
     // Move Screen / Follow Head. Only OpenXrApp's quad-layer pose consumes
     // these - meaningless on the flat pc2d debug build.
@@ -234,6 +234,10 @@ struct AppSettings
     // from original Quest / standard controller bindings. ON preserves
     // existing behavior, OFF restores defaults without overwriting mappings.
     bool virtualBoyControllerMode = true;
+
+    // Version 30: six library sort modes; old librarySortRecent is retained
+    // in its old position to preserve existing saved settings.
+    int32_t librarySortMode = 0;
 
     // What the screen should be drawn with (Emulator::DrawScreen's tint/
     // patternIndex) - neutral while a shade palette is active, since its

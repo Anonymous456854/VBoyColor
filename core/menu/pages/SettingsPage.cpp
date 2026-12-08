@@ -228,17 +228,6 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
     }
 
     list->AddHeader("Library");
-    // Box art from libretro's thumbnail collection instead of title screens
-    // (on by default; a game without one gets its title screen).
-    auto boxArt = list->AddEntry("Download box art", [this](MenuItem *)
-                                 {
-                                     m_settings->downloadBoxArt = !m_settings->downloadBoxArt;
-                                     m_settings->Save(*m_platform);
-                                     if (m_library)
-                                         m_library->SetBoxArt(m_settings->downloadBoxArt);
-                                 },
-                                 nullptr, nullptr, UiIconId::Save);
-    boxArt->toggle = [this]() { return m_settings && m_settings->downloadBoxArt; };
     // (also the library's own filter chip)
     auto onlyPacks = list->AddEntry("Only games with color packs", [this](MenuItem *)
                                     {
@@ -249,8 +238,6 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
                                     },
                                     nullptr, nullptr, UiIconId::Palette);
     onlyPacks->toggle = [this]() { return m_settings && m_settings->libraryOnlyPacks; };
-    m_rebuildEntry = list->AddEntry("Make thumbnails again", [this](MenuItem *)
-                                    { if (m_library) m_library->RebuildAll(); }, nullptr, nullptr, UiIconId::Reset);
     // Where each kind of file goes (see io/DataFolders.h, FolderPage).
     if (m_platform->SupportsDataFolders())
     {
@@ -313,12 +300,7 @@ std::string SettingsPage::Subtitle() const
 void SettingsPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds)
 {
     MenuPage::Update(buttonState, lastButtonState, deltaSeconds);
-    if (m_rebuildEntry && m_library)
-    {
-        const char *value = m_library->Remaining() > 0 ? "Making..." : "";
-        if (m_rebuildEntry->value != value)
-            m_rebuildEntry->SetValue(value);
-    }
+
 }
 
 SettingsPage::ColorMode SettingsPage::CurrentColorMode() const

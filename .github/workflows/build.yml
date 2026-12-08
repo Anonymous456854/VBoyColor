@@ -74,11 +74,12 @@ jobs:
           set -e
           version=$(sed -n 's/.*kGeneratedVersionString = "\([^"]*\)".*/\1/p' build-pc/generated/Version.h)
           dir=VBoyColor-$version-windows-x64
-          mkdir -p "$dir/roms"
+          mkdir -p "$dir/roms/BoxArt"
           cp build-pc/Release/VBoyColor.exe build-pc/Release/VBoyColorVR.exe "$dir/"
           cp build-pc/Release/*.dll "$dir/" 2>/dev/null || true
           cp -r build-pc/Release/colorpacks "$dir/"
           cp assets/PlaceRomsHere.txt "$dir/roms/"
+          cp assets/BoxArt-README.txt "$dir/roms/BoxArt/README.txt"
           cp "assets/Enable Quest Controllers (Emergency).cmd" "$dir/"
           cp -r README.md LICENSE THIRD-PARTY-NOTICES.md licenses "$dir/"
           7z a -tzip "$dir.zip" "$dir" > /dev/null

@@ -59,6 +59,8 @@ namespace
             return offsetof(AppSettings, vrHandControllersEnabled);
         case 28:
             return offsetof(AppSettings, virtualBoyControllerMode);
+        case 29:
+            return offsetof(AppSettings, librarySortMode);
         default:
             return 0;
         }
@@ -128,6 +130,9 @@ bool AppSettings::LoadBytes(const std::vector<uint8_t> &bytes)
         // The LED look became the default in 18 - Sharp was just the old one.
         if (version < 18 && migrated.screenLook == static_cast<int>(ScreenLook::Sharp))
             migrated.screenLook = static_cast<int>(ScreenLook::Led);
+        // Upgrade the old two-choice A-Z/Recent setting without resetting
+        // any existing bindings, color modes, or Quest-controller options.
+        migrated.librarySortMode = migrated.librarySortRecent ? 1 : 0;
         *this = migrated;
         return true;
     }

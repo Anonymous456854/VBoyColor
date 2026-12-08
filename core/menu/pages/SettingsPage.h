@@ -63,7 +63,6 @@ private:
 
     std::shared_ptr<MenuList::Entry> m_colorModeEntry;
     std::shared_ptr<MenuList::Entry> m_paletteEntry;
-    std::shared_ptr<MenuList::Entry> m_rebuildEntry;
     std::shared_ptr<MenuList::Entry> m_lookEntry;
     std::shared_ptr<MenuList::Entry> m_sizeEntry; // (the PC window only)
     // (the PC window on a PC with more than one graphics chip)
