@@ -365,6 +365,7 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_libraryPage.gameControlsPage = &m_gameControlsPage;
     m_gameControlsPage.libraryPage = &m_libraryPage;
     m_gameControlsPage.buttonMapPage = &m_emulatorButtonMapPage;
+    m_gameControlsPage.scoreInputPage = &m_textInputPage;
     m_folderPage.settingsPage = &m_settingsPage;
     m_achievementsPage.textInput = &m_textInputPage;
     // A kind's folder changed: the games folder's games, and the settings

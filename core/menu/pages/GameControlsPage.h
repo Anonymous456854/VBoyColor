@@ -5,6 +5,7 @@
 #include <string>
 
 class EmulatorButtonMapPage;
+class TextInputPage;
 class Platform;
 
 // One game's own controls (Library: hold its card): its button mapping and,
@@ -17,6 +18,7 @@ class GameControlsPage : public MenuPage
 public:
     MenuPage *libraryPage = nullptr;
     EmulatorButtonMapPage *buttonMapPage = nullptr;
+    TextInputPage *scoreInputPage = nullptr;
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     std::string Title() const override { return "Game details"; }
@@ -30,7 +32,8 @@ public:
 private:
     void Rebuild();
     void ChangeTag(int delta);
-    void ChangeScore(int delta);
+    void OpenScoreEditor();
+    void AcceptScoreText(const std::string &typed);
     void ClearScore();
     void SaveDetails();
     void UpdateDetailsLabels();
@@ -41,6 +44,8 @@ private:
     std::shared_ptr<MenuList::Entry> m_tagEntry, m_scoreEntry;
     int m_tag = 0; // 0 unassigned, 1 Official, 2 Unreleased, 3 Homebrew
     int m_score = -1; // unset or 0..100
+    bool m_invalidScore = false;
+    bool m_focusScoreOnReturn = false;
     std::string m_game, m_title;
     bool m_rebuild = false;
 };

@@ -6,7 +6,10 @@
 #include "menu/pages/AppMenuLayout.h"
 
 #include <algorithm>
+#include <charconv>
+#include <system_error>
 #include "menu/pages/EmulatorButtonMapPage.h"
+#include "menu/pages/TextInputPage.h"
 
 void GameControlsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
 {
@@ -23,6 +26,8 @@ void GameControlsPage::Open(const std::string &game, const std::string &title)
     m_game = game;
     m_title = title;
     m_rebuild = true;
+    m_invalidScore = false;
+    m_focusScoreOnReturn = false;
 }
 
 void GameControlsPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds)
@@ -56,9 +61,9 @@ void GameControlsPage::Rebuild()
     m_tagEntry = m_list->AddEntry("Category", [this](MenuItem *) { ChangeTag(1); },
                                   [this](MenuItem *) { ChangeTag(-1); },
                                   [this](MenuItem *) { ChangeTag(1); }, UiIconId::RomList);
-    m_scoreEntry = m_list->AddEntry("Score", [this](MenuItem *) { ChangeScore(5); },
-                                    [this](MenuItem *) { ChangeScore(-5); },
-                                    [this](MenuItem *) { ChangeScore(5); }, UiIconId::Trophy);
+    m_scoreEntry = m_list->AddEntry("Score", [this](MenuItem *) { OpenScoreEditor(); },
+                                    nullptr, nullptr, UiIconId::Trophy);
+    m_scoreEntry->opensPage = true;
     m_list->AddEntry("Clear score", [this](MenuItem *) { ClearScore(); },
                      nullptr, nullptr, UiIconId::Reset);
     UpdateDetailsLabels();
@@ -99,6 +104,11 @@ void GameControlsPage::Rebuild()
                              }, nullptr, nullptr, UiIconId::ResetView);
     }
     m_list->ResetSelection();
+    if (m_focusScoreOnReturn && m_scoreEntry)
+    {
+        m_scoreEntry->Select(); // keep the focus on Score after entering it
+        m_focusScoreOnReturn = false;
+    }
 }
 
 void GameControlsPage::UpdateDetailsLabels()
@@ -106,7 +116,8 @@ void GameControlsPage::UpdateDetailsLabels()
     if (m_tagEntry)
         m_tagEntry->SetValue(ThumbnailLibrary::TagLabel(static_cast<ThumbnailLibrary::Tag>(m_tag)));
     if (m_scoreEntry)
-        m_scoreEntry->SetValue(m_score < 0 ? "Unrated" : std::to_string(m_score) + " / 100");
+        m_scoreEntry->SetValue(m_invalidScore ? "Invalid: enter 0-100" :
+                               m_score < 0 ? "Unrated" : std::to_string(m_score) + " / 100");
 }
 
 void GameControlsPage::SaveDetails()
@@ -122,16 +133,49 @@ void GameControlsPage::ChangeTag(int delta)
     SaveDetails();
 }
 
-void GameControlsPage::ChangeScore(int delta)
+void GameControlsPage::OpenScoreEditor()
 {
-    // Start at the midpoint so a first click is useful, then use 5-point
-    // adjustments on the Left/Right buttons (0 to 100 inclusive).
-    m_score = m_score < 0 ? 50 : std::clamp(m_score + delta, 0, 100);
+    if (!scoreInputPage)
+        return;
+    // Reuse the existing VR-friendly on-screen keyboard and PC typing.
+    // Text is not saved until Done is pressed. B cancels the edit.
+    scoreInputPage->back = this;
+    scoreInputPage->sidebarItem = sidebarItem;
+    scoreInputPage->Open("Game score (0-100)", m_score < 0 ? "" : std::to_string(m_score),
+                         false, [this](const std::string &text) { AcceptScoreText(text); });
+    m_focusScoreOnReturn = true;
+    Navigate(scoreInputPage, 1);
+}
+
+void GameControlsPage::AcceptScoreText(const std::string &text)
+{
+    // Blank means unrated. Invalid input never silently changes the score
+    // or overwrites portable BoxArt/metadata.tsv.
+    const size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+    {
+        m_score = -1;
+        m_invalidScore = false;
+        SaveDetails();
+        return;
+    }
+    const size_t last = text.find_last_not_of(" \t\r\n") + 1;
+    int value = -1;
+    const char *begin = text.data() + first, *end = text.data() + last;
+    const auto parsed = std::from_chars(begin, end, value);
+    if (parsed.ec != std::errc() || parsed.ptr != end || value < 0 || value > 100)
+    {
+        m_invalidScore = true;
+        return;
+    }
+    m_invalidScore = false;
+    m_score = value;
     SaveDetails();
 }
 
 void GameControlsPage::ClearScore()
 {
     m_score = -1;
+    m_invalidScore = false;
     SaveDetails();
 }
