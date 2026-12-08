@@ -13,6 +13,9 @@ struct MenuHint
 {
     UiIconId icon;
     std::string label;
+    // Optional keycap text drawn instead of an atlas icon (e.g. SEL/L3).
+    // Existing menu hints leave this empty and render unchanged.
+    std::string keycap;
 };
 
 // Base class for a single menu screen - the content right of AppMenu's

@@ -10,7 +10,7 @@ namespace
 {
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
-    constexpr float kLabelHeight = 34.0f;   // score/category badges, then game name
+    constexpr float kLabelHeight = 27.0f;   // badges directly above title, with room for next row
     constexpr float kListRowHeight = 53.0f; // square 46-unit art, title, region and badges
     constexpr float kListThumbWidth = 46.0f;
     constexpr const char *kEllipsis = "\xE2\x80\xA6";
@@ -71,8 +71,13 @@ namespace
             const float w = ui.GetTextWidth(font, category) + 7.0f;
             if (w <= maxWidth)
             {
-                ui.DrawQuadRounded(x, y, w, kBadgeH,
-                                   WithAlpha({0.27f, 0.29f, 0.34f, 1.0f}, alpha), 2.2f);
+                // Keep Official neutral; give the two custom categories
+                // distinct, easily scanned colors under the square covers.
+                const XrColor4f badgeColor =
+                    game.tag == ThumbnailLibrary::Tag::Unreleased ? XrColor4f{0.83f, 0.42f, 0.12f, 1.0f} :
+                    game.tag == ThumbnailLibrary::Tag::Homebrew   ? XrColor4f{0.78f, 0.19f, 0.22f, 1.0f} :
+                                                                    XrColor4f{0.27f, 0.29f, 0.34f, 1.0f};
+                ui.DrawQuadRounded(x, y, w, kBadgeH, WithAlpha(badgeColor, alpha), 2.2f);
                 ui.DrawText(font, category, x + 3.5f, TextY(ui, font, y + kBadgeH / 2.0f),
                             1.0f, WithAlpha(kMenuTextColor, alpha));
             }
@@ -405,8 +410,10 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
         else
         {
             const UiFontHandle font = sel ? r.cardBoldFont : r.cardFont;
-            DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 3.0f, cardW - 2.0f, alpha);
-            ui.DrawText(font, title, x + 1.0f, TextY(ui, font, y + thumbH + 23.0f), 1.0f, titleColor);
+            // Place the game name close to the badges, avoiding the large
+            // blank gap below the cover seen in the first square-card build.
+            DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 2.0f, cardW - 2.0f, alpha);
+            ui.DrawText(font, title, x + 1.0f, TextY(ui, font, y + thumbH + 16.7f), 1.0f, titleColor);
         }
     }
 

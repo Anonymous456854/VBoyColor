@@ -136,7 +136,7 @@ std::vector<MenuHint> LibraryPage::Hints() const
             {UiIconId::ButtonB, back},
             {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, "View"},
             {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, "Sort"},
-            {UiIconId::MapSelect, "Edit"}};
+            {UiIconId::MapSelect, "Edit", vbMode ? "SEL" : "L3"}};
 }
 
 void LibraryPage::OnShow()
@@ -158,13 +158,19 @@ void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float
     if (!m_grid || !m_grid->Selected || !m_grid->onOptions)
         return;
     using namespace ButtonMapper;
-    const bool vbSelect = (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]) &&
+    const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
+    const bool vbSelect = vbMode &&
+                          (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]) &&
                           !(lastButtonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]);
-    // Short LEFT thumbstick click on a Quest Touch controller. A long hold
-    // still opens the VR menu as it did before this change.
+    // In standard mode L3 means the left thumbstick click, on Quest or
+    // a normal XInput pad. In VB mode its real Select button is labeled SEL.
+    // The existing long Quest stick-click menu shortcut stays unchanged.
     const bool questStick = (buttonState[DeviceLeftTouch] & ButtonMapping[EmuButton_LThumb]) &&
                             !(lastButtonState[DeviceLeftTouch] & ButtonMapping[EmuButton_LThumb]);
-    if (vbSelect || questStick)
+    const bool gamepadStick = !vbMode &&
+                              (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_LThumb]) &&
+                              !(lastButtonState[DeviceGamepad] & ButtonMapping[EmuButton_LThumb]);
+    if (vbSelect || questStick || gamepadStick)
         EditSelected();
 }
 

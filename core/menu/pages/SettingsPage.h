@@ -61,6 +61,7 @@ private:
     void Change3D(int delta);       // the kind (off, side by side, top and bottom, glasses)
     void Change3DFormat(int delta); // the kind's format / glasses
 
+    std::shared_ptr<MenuList::Entry> m_rebuildEntry; // thumbnail regeneration status
     std::shared_ptr<MenuList::Entry> m_colorModeEntry;
     std::shared_ptr<MenuList::Entry> m_paletteEntry;
     std::shared_ptr<MenuList::Entry> m_lookEntry;

@@ -913,7 +913,22 @@ void AppMenu::DrawHints(UiRenderer &ui)
         // Shoulder shortcuts need visible letter keycaps, not the mapping
         // screen's symbolic L/R trigger icons. Make these unmistakably R/L
         // while reusing their icon IDs for clickable footer hit-testing.
-        if (hint.icon == UiIconId::MapTriggerLeft || hint.icon == UiIconId::MapTriggerRight)
+        if (!hint.keycap.empty())
+        {
+            // Wider, readable SEL for the physical Virtual Boy Select,
+            // or L3 when normal controller mode uses a left stick click.
+            // The same MapSelect hint ID keeps pointer-click Edit working.
+            const UiFontHandle keyFont = m_resources.cardBoldFont;
+            const float keyW = std::max(19.0f, ui.GetTextWidth(keyFont, hint.keycap) + 7.0f);
+            constexpr float keyH = 10.0f;
+            ui.DrawQuadRounded(x, centerY - keyH / 2.0f, keyW, keyH,
+                               kMenuTextColor, 3.5f);
+            const float labelW = ui.GetTextWidth(keyFont, hint.keycap);
+            ui.DrawText(keyFont, hint.keycap, x + (keyW - labelW) / 2.0f,
+                        TextY(ui, keyFont, centerY), 1.0f, kMenuSidebarColor);
+            x += keyW + kIconGap;
+        }
+        else if (hint.icon == UiIconId::MapTriggerLeft || hint.icon == UiIconId::MapTriggerRight)
         {
             // A/B's atlas artwork has built-in transparent padding. Match
             // its visible 8px diameter rather than filling the 10px slot.
@@ -929,7 +944,8 @@ void AppMenu::DrawHints(UiRenderer &ui)
         }
         else
             m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
-        x += kIcon + kIconGap;
+        if (hint.keycap.empty())
+            x += kIcon + kIconGap;
         ui.DrawText(font, hint.label, x, TextY(ui, font, centerY), 1.0f, kMenuDimTextColor);
         x += ui.GetTextWidth(font, hint.label);
         m_hintRects.push_back({hint.icon, x0 - 2.0f, x + 2.0f});
