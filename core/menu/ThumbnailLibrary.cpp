@@ -615,6 +615,10 @@ bool ThumbnailLibrary::BoxArtToCome() const
 {
     if (Downloading())
         return true;
+    // The next scan was already exhausted; avoid a redundant full-list
+    // traversal from the thumbnail autosave check every render frame.
+    if (m_coverScanExhausted)
+        return false;
     for (const Game &game : m_games)
         if (WaitingForBoxArt(game.rom.name))
             return true;
