@@ -114,7 +114,7 @@ public:
     // Box art instead of title screens (downloaded as needed).
     void SetBoxArt(bool boxArt);
     // Box art is being downloaded right now.
-    bool Downloading() const { return m_card.valid(); }
+    bool Downloading() const { return m_card.valid() || !m_downloading.empty(); }
     // A thumbnail is being made right now.
     bool Making() const { return !m_making.empty(); }
     // Games still to check or make (0: all done) - not counting those
@@ -140,8 +140,8 @@ private:
     // What a game's card should show: its box art (box mode, and it has
     // one), else its title screen - nullptr if neither is here yet.
     const Saved *ShownFor(const std::string &name, bool &box) const;
-    // Box art: the next game's download, and a finished one (made into a
-    // card off the render thread - see m_card).
+    // Manual covers load first; optional remote covers download only when
+    // no matching user file exists (converted off the render thread).
     void DownloadNext();
     void FinishCard();
     // A game's card should show its box art: box art's on, and it has (or
@@ -191,14 +191,17 @@ private:
     std::deque<std::string> m_packQueue; // games whose pack is still to check (only while m_onlyPacks)
     bool m_resort = false;
 
-    bool m_boxArt = true;
-    std::vector<std::string> m_noBoxArt; // missing/invalid local artwork this session
-    // A downloaded picture being made into a card (decoded, fitted, encoded
-    // as PNG) on a thread of its own, so a game being played never stutters.
+    bool m_boxArt = true; // remote downloads enabled; manual files ALWAYS show
+    bool m_downloadsUnavailable = false;
+    std::string m_downloading; // remote request in progress
+    std::vector<std::string> m_noBoxArt; // local/remote missing or invalid this session
+    // A cover being converted off-thread. The source marker ensures a
+    // downloaded cover can never replace a manually supplied one.
     struct Card
     {
         std::string name;
-        std::vector<uint8_t> png; // empty: it wasn't a picture
+        std::vector<uint8_t> png; // empty: failed to load
+        bool manual = false;
     };
     std::future<Card> m_card;
 

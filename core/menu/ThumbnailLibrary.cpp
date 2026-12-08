@@ -28,9 +28,39 @@ namespace
     // Unsaved thumbnails are written at the latest after this many frames.
     constexpr int kSaveEveryFrames = 1800;
 
-    // User-supplied local art is always read from BoxArt/<ROM filename stem>.
-    // Legacy downloaded "box/" archive keys are discarded during Init.
+    // Manual artwork takes precedence over downloaded or generated images.
+    // Keep separate cache identity tags even though both covers share one
+    // archive slot, so enabling downloads can never hide a user's cover.
     constexpr const char *kBoxPrefix = "box/";
+    constexpr const char *kLocalKey = "local-square-v1";
+    constexpr const char *kRemoteKey = "download-square-v1";
+
+    // Optional remote art source: the same libretro thumbnail service as
+    // the original app. It is only queried if Settings enables downloads
+    // AND the game has no manual BoxArt/<ROM stem> image.
+    constexpr const char *kBoxArtUrl =
+        "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Virtual_Boy/master/Named_Boxarts/";
+
+    std::string BoxArtUrl(const std::string &name)
+    {
+        static constexpr char kHex[] = "0123456789ABCDEF";
+        std::string url = kBoxArtUrl;
+        for (unsigned char ch : name + ".png")
+        {
+            if (std::strchr("&*/:`<>?\\|\"", ch))
+                ch = '_';
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                (ch >= '0' && ch <= '9') || std::strchr("-_.~", ch))
+                url += static_cast<char>(ch);
+            else
+            {
+                url += '%';
+                url += kHex[ch >> 4];
+                url += kHex[ch & 15];
+            }
+        }
+        return url;
+    }
 
     // The box art on a card: fitted whole in the middle, over a blurred,
     // darkened copy of itself filling the rest.
@@ -171,7 +201,7 @@ void ThumbnailLibrary::Init(UiRenderer &ui, Platform &platform, Emulator &emulat
     m_platform = &platform;
     m_emulator = &emulator;
     m_settings = &settings;
-    m_boxArt = true; // Manual local art takes precedence; never download
+    m_boxArt = settings.downloadBoxArt; // controls remote downloads only; local covers always appear
     m_sortMode = static_cast<SortMode>(std::clamp(settings.librarySortMode, 0,
                               static_cast<int>(SortMode::Count) - 1));
     m_onlyPacks = settings.libraryOnlyPacks;
@@ -192,10 +222,14 @@ void ThumbnailLibrary::Init(UiRenderer &ui, Platform &platform, Emulator &emulat
         }
     }
     LoadArchive();
-    // Never use covers downloaded by earlier versions; only BoxArt files
-    // supplied by the user. They are reloaded on each app launch.
+    // Re-read manual artwork each launch (so replacing a PNG takes effect).
+    // Keep only remote covers from this square-format version; neither old
+    // widescreen remote art nor previously cached local covers are trusted.
     for (auto it = m_saved.begin(); it != m_saved.end();)
-        it = it->first.compare(0, std::strlen(kBoxPrefix), kBoxPrefix) == 0 ? m_saved.erase(it) : std::next(it);
+        it = it->first.compare(0, std::strlen(kBoxPrefix), kBoxPrefix) == 0 &&
+                     it->second.key != kRemoteKey
+                 ? m_saved.erase(it)
+                 : std::next(it);
     LoadMetadata();
     Rescan();
 }
@@ -499,7 +533,8 @@ void ThumbnailLibrary::Recheck(const std::string &name)
 
 void ThumbnailLibrary::RebuildAll()
 {
-    // (box art stays - it doesn't change)
+    // Preserve BOTH manual and downloaded cover entries. Rebuild ONLY
+    // generated title-screen fallbacks, without touching BoxArt files.
     for (auto it = m_saved.begin(); it != m_saved.end();)
         it = it->first.compare(0, std::strlen(kBoxPrefix), kBoxPrefix) == 0 ? std::next(it) : m_saved.erase(it);
     m_decodeQueue.clear();
@@ -511,14 +546,20 @@ void ThumbnailLibrary::RebuildAll()
 
 void ThumbnailLibrary::SetBoxArt(bool boxArt)
 {
+    // The switch ONLY governs remote downloads. Manual BoxArt files never
+    // disappear, regardless of this setting.
     if (m_boxArt == boxArt)
         return;
     m_boxArt = boxArt;
     m_noBoxArt.clear();
-    for (const Game &game : m_games) // (each shows what it should now)
+    m_downloadsUnavailable = false; // retry if enabled after a past failure
+    for (Game &game : m_games)
     {
+        if (m_localBoxPaths.count(game.rom.name))
+            continue; // manual art unaffected
+        game.ready = false; // ensure a remote/fallback transition reuploads
         m_decodeQueue.push_back(game.rom.name);
-        // Title screens again: the ones never made (their box art showed).
+        // When downloads are OFF, schedule missing title-screen fallbacks.
         if (!boxArt && game.rom.name != m_making &&
             std::find(m_checkQueue.begin(), m_checkQueue.end(), game.rom.name) == m_checkQueue.end())
             m_checkQueue.push_back(game.rom.name);
@@ -527,13 +568,24 @@ void ThumbnailLibrary::SetBoxArt(bool boxArt)
 
 bool ThumbnailLibrary::WantsBoxArt(const std::string &name) const
 {
-    return m_boxArt && m_localBoxPaths.count(name) != 0 &&
-           std::find(m_noBoxArt.begin(), m_noBoxArt.end(), name) == m_noBoxArt.end();
+    if (std::find(m_noBoxArt.begin(), m_noBoxArt.end(), name) != m_noBoxArt.end())
+        return false;
+    if (m_localBoxPaths.count(name))
+        return true; // local always, including while remote downloads are OFF
+    return m_boxArt && !m_downloadsUnavailable;
 }
 
 bool ThumbnailLibrary::WaitingForBoxArt(const std::string &name) const
 {
-    return WantsBoxArt(name) && m_saved.count(kBoxPrefix + name) == 0;
+    if (!WantsBoxArt(name))
+        return false;
+    const auto art = m_saved.find(kBoxPrefix + name);
+    if (art == m_saved.end())
+        return true;
+    // A downloaded entry is NOT a substitute for a newly supplied
+    // manual file, and an old local entry must not hide remote fallback.
+    return art->second.key !=
+           (m_localBoxPaths.count(name) ? kLocalKey : kRemoteKey);
 }
 
 bool ThumbnailLibrary::BoxArtToCome() const
@@ -557,10 +609,15 @@ int ThumbnailLibrary::Remaining() const
 
 const ThumbnailLibrary::Saved *ThumbnailLibrary::ShownFor(const std::string &name, bool &box) const
 {
-    if (m_boxArt)
+    const auto art = m_saved.find(kBoxPrefix + name);
+    if (art != m_saved.end())
     {
-        const auto art = m_saved.find(kBoxPrefix + name);
-        if (art != m_saved.end())
+        // Priority: manual BoxArt > optional downloaded cover > title shot.
+        // Never show cached remote art when a local cover exists, even
+        // while that local PNG/JPG is being read in the background.
+        const bool manual = m_localBoxPaths.count(name) != 0;
+        if ((manual && art->second.key == kLocalKey) ||
+            (!manual && m_boxArt && art->second.key == kRemoteKey))
         {
             box = true;
             return &art->second;
@@ -578,19 +635,37 @@ namespace
 
 void ThumbnailLibrary::DownloadNext()
 {
-    if (m_card.valid()) return;
+    if (m_card.valid() || !m_downloading.empty())
+        return;
+
+    // First process any missing LOCAL covers (before any network request).
     for (const Game &game : m_games)
     {
         const auto file = m_localBoxPaths.find(game.rom.name);
-        if (file == m_localBoxPaths.end() || m_saved.count(kBoxPrefix + game.rom.name) ||
-            std::find(m_noBoxArt.begin(), m_noBoxArt.end(), game.rom.name) != m_noBoxArt.end())
+        if (file == m_localBoxPaths.end() || !WaitingForBoxArt(game.rom.name))
             continue;
         m_card = std::async(std::launch::async,
                             [name = game.rom.name, path = file->second, platform = m_platform]()
                             {
                                 const auto bytes = platform->ReadRomsFile(path, false);
-                                return Card{name, MakeBoxArtCard(bytes, kWidth, kHeight)};
+                                return Card{name, MakeBoxArtCard(bytes, kWidth, kHeight), true};
                             });
+        return;
+    }
+
+    // Optional fallback download ONLY for games without manual artwork.
+    if (!m_boxArt || m_downloadsUnavailable)
+        return;
+    for (const Game &game : m_games)
+    {
+        if (m_localBoxPaths.count(game.rom.name) || !WaitingForBoxArt(game.rom.name))
+            continue;
+        if (!m_platform->StartDownload(BoxArtUrl(game.rom.name)))
+        {
+            m_downloadsUnavailable = true;
+            return;
+        }
+        m_downloading = game.rom.name;
         return;
     }
 }
@@ -618,6 +693,9 @@ namespace
 void ThumbnailLibrary::FinishCard()
 {
     Card card = m_card.get();
+    // A new manual cover must win even if a remote download was in flight.
+    if (!card.manual && m_localBoxPaths.count(card.name))
+        return;
     if (card.png.empty())
     {
         // None to get (or no internet): its title screen it is - in its turn
@@ -629,10 +707,14 @@ void ThumbnailLibrary::FinishCard()
         return;
     }
     Saved saved;
-    saved.key = "local-square-v1";
+    saved.key = card.manual ? kLocalKey : kRemoteKey;
     saved.png = std::move(card.png);
     m_saved[kBoxPrefix + card.name] = std::move(saved);
     m_archiveDirty = true;
+    // A box may already be showing; its 'showingBox' bit alone cannot
+    // distinguish downloaded from manual art, so force a fresh upload.
+    if (Game *game = Find(card.name))
+        game->ready = false;
     m_decodeQueue.push_back(card.name); // (shown once the menu's open)
 }
 
@@ -707,11 +789,24 @@ void ThumbnailLibrary::Update(bool allowed)
         ++decoded;
     }
 
-    // Read manual BoxArt covers off-thread; never contact a server.
+    // One local image conversion or optional remote cover at a time.
     if (m_card.valid())
     {
         if (m_card.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             FinishCard();
+    }
+    else if (!m_downloading.empty())
+    {
+        std::vector<uint8_t> bytes;
+        const int state = m_platform->PollDownload(bytes);
+        if (state != 0)
+        {
+            if (state != 1) bytes.clear();
+            m_card = std::async(std::launch::async,
+                                [name = m_downloading, bytes = std::move(bytes)]()
+                                { return Card{name, MakeBoxArtCard(bytes, kWidth, kHeight), false}; });
+            m_downloading.clear();
+        }
     }
     else
         DownloadNext();
