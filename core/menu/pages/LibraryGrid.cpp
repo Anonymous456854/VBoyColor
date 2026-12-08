@@ -40,10 +40,13 @@ namespace
     // Linear red (0) -> yellow (50) -> green (100) ratings.
     XrColor4f ScoreColor(int score)
     {
-        const float t = std::clamp(score / 50.0f, 0.0f, 1.0f);
         if (score <= 50)
+        {
+            const float t = std::clamp(score / 50.0f, 0.0f, 1.0f);
             return {0.94f, 0.26f + 0.58f * t, 0.21f, 1.0f};
-        return {0.94f - 0.60f * (t - 1.0f), 0.84f, 0.21f + 0.14f * (t - 1.0f), 1.0f};
+        }
+        const float t = std::clamp((score - 50) / 50.0f, 0.0f, 1.0f);
+        return {0.94f - 0.60f * t, 0.84f, 0.21f + 0.14f * t, 1.0f};
     }
 
     // Small readable badges, matching the user's square-cover reference.
