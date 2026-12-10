@@ -107,6 +107,7 @@ public:
     }
     // An extra game-specific action in the Library footer (Select / Quest left stick).
     virtual void PressExtra() {}
+    virtual bool DismissOverlay() { return false; }
 
     void PressR()
     {
@@ -119,6 +120,8 @@ public:
     // B / Y / X clicked in the hints row.
     void PressBack()
     {
+        if (DismissOverlay())
+            return;
         if (m_menu.BackPress)
         {
             const auto back = m_menu.BackPress;

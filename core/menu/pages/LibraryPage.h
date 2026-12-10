@@ -30,6 +30,9 @@ public:
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     void OnShow() override;
+    void SetFocused(bool focused) override;
+    bool DismissOverlay() override;
+    void InvalidateGridLabels();
     void ResetSelection() override {}
     std::string Title() const override { return m_recentView ? "Recents" : "Library"; }
     std::string Subtitle() const override;
@@ -45,6 +48,10 @@ private:
     void Play(int game);
     void ToggleView();
     void ToggleSort();
+    void ApplySort(int index);
+    void DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha);
+    bool m_sortOpen = false;
+    int m_sortCursor = 0;
     void EditSelected();
     void ToggleFilter();
     void ToggleAr();

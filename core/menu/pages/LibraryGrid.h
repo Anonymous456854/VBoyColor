@@ -35,7 +35,8 @@ public:
     // Re-measures the names (call outside a frame - it may bake glyphs)
     // when the games changed - and keeps the selection on the same game
     // (they may have moved: sorted, filtered).
-    void RefreshLabels();
+    void RefreshLabels(bool keepPosition = false);
+    void InvalidateLabels() { m_labelsFor = -1; }
 
     int PressedUp() override;
     int PressedDown() override;

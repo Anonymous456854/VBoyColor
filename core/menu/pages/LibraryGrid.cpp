@@ -200,12 +200,18 @@ void LibraryGrid::RememberSelected()
     m_selectedName = m_selected >= 0 && m_selected < static_cast<int>(games.size()) ? games[m_selected].rom.name : std::string();
 }
 
-void LibraryGrid::RefreshLabels()
+void LibraryGrid::RefreshLabels(bool keepPosition)
 {
     const auto games = m_library->Games();
     if (m_labelsFor == m_library->Version() && m_labelsList == m_listView)
         return;
-    if (m_labelsFor != m_library->Version() && m_labelsFor >= 0)
+    if (keepPosition)
+    {
+        m_selected = std::clamp(m_selected, 0, std::max(0, Count() - 1));
+        m_scrollTarget = m_scroll = std::clamp(m_scroll, 0.0f, std::max(0.0f, ContentHeight() - m_height));
+        RememberSelected();
+    }
+    else if (m_labelsFor != m_library->Version() && m_labelsFor >= 0)
     {
         // The games changed: the same one stays selected (if it's still shown).
         const int index = m_library->IndexOf(m_selectedName);
@@ -392,9 +398,13 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
     const float cardW = CardWidth(), thumbH = ThumbHeight(), rowH = RowHeight();
     const float pulse = 0.75f + 0.25f * std::cos(m_pulse * 3.14159265f);
     const bool labelsOk = m_labelsFor == m_library->Version() && m_titles.size() == games.size();
+    // Visit visible rows only instead of scanning all ROMs every render.
+    const int first = std::max(0, static_cast<int>(std::floor((m_scroll - 4.0f) / rowH)) - 1) * Columns();
+    const int last = std::min(static_cast<int>(games.size()),
+                              (static_cast<int>(std::ceil((m_scroll + m_height + 4.0f) / rowH)) + 1) * Columns());
 
     ui.SetClipRect(m_x + offsetX - 6.0f, m_y + offsetY - 4.0f, m_width + 10.0f, m_height + 4.0f);
-    for (int i = 0; i < static_cast<int>(games.size()); ++i)
+    for (int i = first; i < last; ++i)
     {
         const auto &game = games[i];
         const int row = i / Columns(), column = i % Columns();

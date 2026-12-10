@@ -378,6 +378,7 @@ void ThumbnailLibrary::Sort()
                      });
     m_shownCount = static_cast<size_t>(std::count_if(m_games.begin(), m_games.end(),
                                                      [&](const Game &game) { return !hidden(game); }));
+    if (m_recentView) m_shownCount = std::min<size_t>(10, m_shownCount);
     m_resort = false;
     ++m_version;
 }
@@ -497,9 +498,9 @@ void ThumbnailLibrary::Rescan()
     m_localBoxPaths.clear();
     m_noBoxArt.clear();
     m_coverScanExhausted = false;
-    if (!m_platform->HasRomsFolder())
-        return;
-    for (const RomEntry &rom : m_platform->ScanRoms())
+    // Even without a folder, run cleanup and reset the shown count below.
+    const auto roms = m_platform->HasRomsFolder() ? m_platform->ScanRoms() : decltype(m_platform->ScanRoms()){};
+    for (const RomEntry &rom : roms)
     {
         Game game;
         game.rom = rom;
@@ -760,7 +761,7 @@ void ThumbnailLibrary::FinishCard()
 {
     Card card = m_card.get();
     // A new manual cover must win even if a remote download was in flight.
-    if (!card.manual && m_localBoxPaths.count(card.name))
+    if (!Find(card.name) || (!card.manual && m_localBoxPaths.count(card.name)))
         return;
     if (card.png.empty())
     {
@@ -904,8 +905,8 @@ void ThumbnailLibrary::Update(bool allowed)
 
     // Kept: once everything's done, or now and then while making them - while
     // the menu's open (the file's big enough for a game to stutter).
-    ++m_framesSinceSave;
-    if (allowed && m_archiveDirty && ((Remaining() == 0 && !BoxArtToCome()) || m_framesSinceSave >= kSaveEveryFrames))
+    if (m_archiveDirty && m_framesSinceSave < kSaveEveryFrames) ++m_framesSinceSave;
+    if (allowed && m_archiveDirty && (m_framesSinceSave >= kSaveEveryFrames || (!m_check.valid() && !m_toMake && m_making.empty() && Remaining() == 0 && !BoxArtToCome())))
         SaveArchive();
 }
 

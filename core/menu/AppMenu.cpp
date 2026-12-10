@@ -250,6 +250,8 @@ void AppMenu::SetMenuScale(UiRenderer &ui, float scale)
     ui.ResizeRenderTexture(m_noticeTexture, static_cast<uint32_t>(kNoticeWidth * m_menuScale),
                            static_cast<uint32_t>(kNoticeHeight * m_menuScale));
     LoadFonts(ui, true);
+    m_libraryPage.InvalidateGridLabels();
+    m_recentPage.InvalidateGridLabels();
     LoadLogo(ui); // (in case it didn't load the first time)
     RebuildLogo(ui);
 }
@@ -460,6 +462,17 @@ void AppMenu::StartTransition(MenuPage *target, int dir, bool vertical)
     }
     if (target == m_currentPage)
         return;
+    // Both grids share one ordered game array; avoid drawing old contents
+    // with the new page's sort order during a transition.
+    if ((m_currentPage == &m_libraryPage || m_currentPage == &m_recentPage) &&
+        (target == &m_libraryPage || target == &m_recentPage))
+    {
+        m_currentPage->SetFocused(false);
+        m_currentPage = target;
+        target->OnShow();
+        target->SetFocused(!m_sidebarFocus);
+        return;
+    }
     m_nextPage = target;
     m_transitionDir = dir;
     m_transitionVertical = vertical;
@@ -927,7 +940,7 @@ std::vector<MenuHint> AppMenu::CurrentHints() const
     const bool topLevel = page == &m_libraryPage || page == &m_recentPage || page == &m_saveStatesPage || page == &m_achievementsPage ||
                           page == &m_settingsPage || page == &m_supportPage;
     for (MenuHint &hint : hints)
-        if (hint.icon == UiIconId::ButtonB && topLevel && game)
+        if (hint.icon == UiIconId::ButtonB && topLevel && game && hint.label != "Cancel")
             hint.label = "Resume";
     return hints;
 }

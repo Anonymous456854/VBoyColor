@@ -31,6 +31,13 @@ namespace
     constexpr const char *kLookingForPacks = "Looking for color packs\xE2\x80\xA6";
     constexpr const char *kSortAz = "A\xE2\x80\x93Z";
     constexpr const char *kSortRecent = "Recent";
+    using SortMode = ThumbnailLibrary::SortMode;
+    constexpr SortMode kSortModes[] = {SortMode::Az, SortMode::Official, SortMode::Unreleased, SortMode::Homebrew, SortMode::Score};
+    constexpr const char *kSortNames[] = {kSortAz, "Official", "Unreleased", "Homebrew", "High to low score"};
+    constexpr int kSortCount = 5;
+    constexpr float kPopupX = kContentX + 119.0f, kPopupW = 96.0f, kPopupRow = 15.0f;
+    constexpr float kPopupBottom = kContentBottom - 2.0f;
+    constexpr float kPopupY = kPopupBottom - kPopupRow * kSortCount - 8.0f;
     constexpr const char *kMakingText = " \xC2\xB7 making thumbnails\xE2\x80\xA6";
     constexpr const char *kDownloadingText = " \xC2\xB7 loading covers\xE2\x80\xA6";
 
@@ -87,6 +94,7 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         m_menu.XPress = [this]() { if (m_settings && !m_settings->virtualBoyControllerMode) ToggleSort(); };
         ui.EnsureGlyphsForText(resources.cardFont,
                               std::string(kSortAz) + kSortRecent + "OfficialUnreleasedHomebrewScore" + kFilterAll + kArLabel);
+        ui.EnsureGlyphsForText(resources.cardBoldFont, std::string(kSortAz) + "OfficialUnreleasedHomebrewHigh to low score");
         ui.EnsureGlyphsForText(resources.bodyFont, std::string(kNoPacks) + kLookingForPacks);
     }
     else
@@ -124,12 +132,10 @@ bool LibraryPage::HasGames() const { return m_library && m_library->AllCount() >
 
 std::string LibraryPage::Subtitle() const
 {
-    if (!HasGames())
+    if (m_recentView || !HasGames())
         return "";
     const size_t count = m_library->Games().size(), all = m_library->AllCount();
-    std::string text = m_recentView
-                           ? std::to_string(count) + (count == 1 ? " game played" : " games played")
-                           : m_library->IsOnlyPacks() ? std::to_string(count) + " of " + std::to_string(all) + " games"
+    std::string text = m_library->IsOnlyPacks() ? std::to_string(count) + " of " + std::to_string(all) + " games"
                                                        : std::to_string(all) + (all == 1 ? " game" : " games");
     if (m_library->Making())
         text += kMakingText;
@@ -144,39 +150,44 @@ std::vector<MenuHint> LibraryPage::Hints() const
     if (!m_grid)
         return {{UiIconId::ButtonA, "Select"}, {UiIconId::ButtonB, back}};
     const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
+    if (m_sortOpen)
+        return {{UiIconId::ButtonA, "Select"}, {UiIconId::ButtonB, "Cancel"},
+                {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, "Sort"}};
     if (m_recentView)
         return {{UiIconId::ButtonA, "Play"},
                 {UiIconId::ButtonB, back},
                 {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, m_grid->IsListView() ? "Card view" : "List view"},
                 {UiIconId::MapSelect, "Edit", vbMode ? "SEL" : "L3"}};
 
-    // Footer labels describe what pressing the button will do NEXT, like
-    // the original "List view" and "Recent first" hints. The top chip
-    // separately displays the currently selected sort mode.
     const char *viewAction = m_grid->IsListView() ? "Card view" : "List view";
-    const char *sortAction = "Recent first";
-    if (m_library)
-    {
-        switch (m_library->GetSortMode())
-        {
-        case ThumbnailLibrary::SortMode::Az:         sortAction = "Official"; break;
-        case ThumbnailLibrary::SortMode::Recent:     sortAction = "Official"; break;
-        case ThumbnailLibrary::SortMode::Official:   sortAction = "Unreleased"; break;
-        case ThumbnailLibrary::SortMode::Unreleased: sortAction = "Homebrew"; break;
-        case ThumbnailLibrary::SortMode::Homebrew:   sortAction = "High to low score"; break;
-        case ThumbnailLibrary::SortMode::Score:      sortAction = "A\xE2\x80\x93Z"; break;
-        default: break;
-        }
-    }
     return {{UiIconId::ButtonA, "Play"},
             {UiIconId::ButtonB, back},
             {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, viewAction},
-            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, sortAction},
+            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, "Sort"},
             {UiIconId::MapSelect, "Edit", vbMode ? "SEL" : "L3"}};
+}
+
+void LibraryPage::InvalidateGridLabels()
+{
+    if (m_grid) m_grid->InvalidateLabels();
+}
+
+void LibraryPage::SetFocused(bool focused)
+{
+    if (!focused) DismissOverlay();
+    MenuPage::SetFocused(focused);
+}
+
+bool LibraryPage::DismissOverlay()
+{
+    if (!m_sortOpen) return false;
+    m_sortOpen = false;
+    return true;
 }
 
 void LibraryPage::OnShow()
 {
+    DismissOverlay();
     if (m_library)
         m_library->SetRecentView(m_recentView);
     if (m_grid)
@@ -203,7 +214,27 @@ void LibraryPage::OnShow()
 
 void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds)
 {
+    if (m_sortOpen)
+    {
+        using namespace ButtonMapper;
+        auto fresh = [&](int device, int button) {
+            return (buttonState[device] & ButtonMapping[button]) && !(lastButtonState[device] & ButtonMapping[button]);
+        };
+        auto any = [&](int button) { return fresh(DeviceGamepad, button) || fresh(DeviceLeftTouch, button) || fresh(DeviceRightTouch, button); };
+        const bool vb = !m_settings || m_settings->virtualBoyControllerMode;
+        if (any(EmuButton_B) || (vb ? fresh(DeviceGamepad, EmuButton_LShoulder) : any(EmuButton_X)))
+            DismissOverlay();
+        else if (any(EmuButton_A))
+            ApplySort(m_sortCursor);
+        else if (any(EmuButton_Up) || fresh(DeviceGamepad, EmuButton_LeftStickUp))
+            m_sortCursor = (m_sortCursor + kSortCount - 1) % kSortCount;
+        else if (any(EmuButton_Down) || fresh(DeviceGamepad, EmuButton_LeftStickDown))
+            m_sortCursor = (m_sortCursor + 1) % kSortCount;
+        if (m_grid) m_grid->RefreshLabels();
+        return;
+    }
     MenuPage::Update(buttonState, lastButtonState, deltaSeconds);
+    if (m_sortOpen) return;
     if (!m_grid || !m_grid->Selected || !m_grid->onOptions)
         return;
     using namespace ButtonMapper;
@@ -230,7 +261,7 @@ void LibraryPage::EditSelected()
         m_grid->onOptions(m_grid->SelectedGame());
 }
 
-void LibraryPage::PressExtra() { EditSelected(); }
+void LibraryPage::PressExtra() { if (!m_sortOpen) EditSelected(); }
 
 void LibraryPage::Play(int game)
 {
@@ -248,7 +279,7 @@ void LibraryPage::Play(int game)
 
 void LibraryPage::ToggleView()
 {
-    if (!m_grid)
+    if (m_sortOpen || !m_grid)
         return;
     m_grid->SetListView(!m_grid->IsListView());
     if (m_settings)
@@ -285,30 +316,53 @@ void LibraryPage::ToggleSort()
 {
     if (m_recentView || !m_grid || !m_library)
         return;
-    // (the selection stays on the same game)
-    const auto &games = m_library->Games();
-    const std::string selected = m_grid->SelectedGame() < static_cast<int>(games.size())
-                                     ? games[m_grid->SelectedGame()].rom.name
-                                     : std::string();
-    // "Recently played" is a dedicated sidebar tab, not a Library sort.
-    const auto current = m_library->GetSortMode();
-    const auto next = current == ThumbnailLibrary::SortMode::Az
-                          ? ThumbnailLibrary::SortMode::Official
-                          : current == ThumbnailLibrary::SortMode::Official
-                          ? ThumbnailLibrary::SortMode::Unreleased
-                          : current == ThumbnailLibrary::SortMode::Unreleased
-                          ? ThumbnailLibrary::SortMode::Homebrew
-                          : current == ThumbnailLibrary::SortMode::Homebrew
-                          ? ThumbnailLibrary::SortMode::Score
-                          : ThumbnailLibrary::SortMode::Az;
-    m_library->SetSortMode(next);
-    m_grid->RefreshLabels();
-    m_grid->SetSelectedGame(std::max(0, m_library->IndexOf(selected)), true);
+    if (DismissOverlay()) return;
+    m_sortCursor = 0;
+    for (int i = 0; i < kSortCount; ++i)
+        if (m_library->GetSortMode() == kSortModes[i]) m_sortCursor = i;
+    m_sortOpen = true;
+}
+
+void LibraryPage::ApplySort(int index)
+{
+    DismissOverlay();
+    if (!m_library || !m_grid || index < 0 || index >= kSortCount ||
+        m_library->GetSortMode() == kSortModes[index])
+        return;
+    m_library->SetSortMode(kSortModes[index]);
+    // Explicit user sorting keeps the screen position, not the old ROM.
+    m_grid->RefreshLabels(true);
     if (m_settings)
     {
         m_settings->librarySortMode = static_cast<int32_t>(m_library->GetSortMode());
-        m_settings->librarySortRecent = m_library->IsSortRecent(); // legacy field
+        m_settings->librarySortRecent = false;
         m_settings->Save(*m_platform);
+    }
+}
+
+void LibraryPage::DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha)
+{
+    if (!m_sortOpen || !m_resources || !m_library) return;
+    const float x = kPopupX + ox, y = kPopupY + oy;
+    ui.DrawQuadRounded(x - 1.0f, y - 1.0f, kPopupW + 2.0f, kPopupBottom - kPopupY + 2.0f,
+                       WithAlpha(kMenuLineColor, alpha), 6.0f);
+    ui.DrawQuadRounded(x, y, kPopupW, kPopupBottom - kPopupY,
+                       WithAlpha(kMenuSidebarColor, alpha), 5.0f);
+    for (int i = 0; i < kSortCount; ++i)
+    {
+        const float ry = y + 4.0f + i * kPopupRow;
+        const bool selected = i == m_sortCursor;
+        if (selected)
+            ui.DrawQuadRounded(x + 3.0f, ry, kPopupW - 6.0f, kPopupRow,
+                               WithAlpha(kMenuSelectionFillColor, alpha), 3.0f);
+        const auto font = selected ? m_resources->cardBoldFont : m_resources->cardFont;
+        const auto ink = WithAlpha(selected ? kMenuSelectionColor : kMenuTextColor, alpha);
+        const float center = ry + kPopupRow / 2.0f;
+        ui.DrawText(font, kSortNames[i], x + 8.0f,
+                    center - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font), 1.0f, ink);
+        if (kSortModes[i] == m_library->GetSortMode())
+            ui.DrawQuadRounded(x + kPopupW - 10.0f, center - 2.0f, 4.0f, 4.0f,
+                               WithAlpha(kMenuSelectionColor, alpha), 2.0f);
     }
 }
 
@@ -404,10 +458,24 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
         m_resources->icons->Draw(ui, UiIconId::Palette, kChipX + kHalf + (kHalf - kIcon) / 2.0f + ox,
                                  kChipY + (kChipH - kIcon) / 2.0f + oy, kIcon, a, list ? kMenuDimTextColor : kMenuSelectionColor);
     }
+    DrawSortMenu(ui, ox, oy, a);
 }
 
 void LibraryPage::HandlePointer(const MenuPointer &pointer)
 {
+    if (m_sortOpen)
+    {
+        const int row = static_cast<int>((pointer.y - kPopupY - 4.0f) / kPopupRow);
+        const bool inside = pointer.x >= kPopupX && pointer.x <= kPopupX + kPopupW &&
+                            pointer.y >= kPopupY + 4.0f && pointer.y < kPopupY + 4.0f + kPopupRow * kSortCount;
+        if (inside && row >= 0 && row < kSortCount)
+        {
+            if (pointer.moved || pointer.clicked) m_sortCursor = row;
+            if (pointer.clicked) ApplySort(row);
+        }
+        else if (pointer.clicked) DismissOverlay();
+        return;
+    }
     if (!m_recentView && ShowsArChip() && pointer.clicked && pointer.x >= kArX && pointer.x <= kArX + kArW && pointer.y >= kChipY &&
         pointer.y <= kChipY + kChipH)
     {
