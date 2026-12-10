@@ -30,7 +30,7 @@ struct AppSettings;
 class Platform;
 
 // Top-level menu system: a sidebar on the left (the VBoy Color logo, the
-// pages - Resume, Library, Save states, Achievements, Settings, Support,
+// pages - Resume, Library, Recently played, Save states, Achievements, Settings,
 // then Close game and Quit where they apply, and the clock)
 // and the current page right of it, with the button hints along the bottom.
 // The focus is either in the sidebar (Up/Down pick a page, which shows
@@ -56,10 +56,10 @@ public:
     {
         SidebarResume,
         SidebarLibrary,
+        SidebarRecentlyPlayed,
         SidebarSaveStates,
         SidebarAchievements,
         SidebarSettings,
-        SidebarSupport,   // (a coffee, and Yuno's Adventure)
         SidebarCloseGame, // (while a game runs: back to the library, nothing running)
         SidebarQuit,      // (where the app can close itself - Platform::CanQuit)
         SidebarCount
@@ -244,6 +244,7 @@ private:
     int m_logoTries = 0;
 
     LibraryPage m_libraryPage;
+    LibraryPage m_recentPage{true}; // shared covers/history; separate sidebar focus/scroll
     SaveStatesPage m_saveStatesPage;
     SettingsPage m_settingsPage;
     EmulatorButtonMapPage m_emulatorButtonMapPage;
@@ -291,6 +292,11 @@ private:
         bool secondaryDown = false, secondaryWasDown = false; // the mouse's right button
         float heldSeconds = 0;  // how long it's been held still
         bool longFired = false; // a long press was reported for this press
+        // VR only: D-pad/stick navigation must not be instantly cancelled
+        // by hand tremor of a resting Quest laser. Adapted from
+        // yuk27/VBoyColor PR #16; does not affect desktop mouse pointers.
+        bool navHeld = false;
+        float navX = 0.0f, navY = 0.0f;
     } m_pointer;
     int m_sidebarHover = -1;
     // The hints row's hints, where they were last drawn (clickable).

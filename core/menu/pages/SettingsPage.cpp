@@ -296,6 +296,19 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         }
     }
 
+    // The former Support sidebar page now lives at the very bottom of
+    // Settings, after troubleshooting and folders. No features are lost.
+    if (supportPage)
+    {
+        list->AddHeader("Support");
+        auto support = list->AddEntry("Support VBoy Color", [this](MenuItem *)
+                                      {
+                                          if (supportPage)
+                                              Navigate(supportPage, 1);
+                                      }, nullptr, nullptr, UiIconId::None);
+        support->opensPage = true;
+    }
+
     m_menu.MenuItems.push_back(list);
     m_menu.Init();
 

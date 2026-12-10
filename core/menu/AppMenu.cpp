@@ -333,7 +333,7 @@ void AppMenu::RebuildLogo(UiRenderer &ui)
 
 void AppMenu::InitPages(UiRenderer &ui)
 {
-    MenuPage *pages[] = {&m_libraryPage,      &m_saveStatesPage, &m_settingsPage, &m_emulatorButtonMapPage,
+    MenuPage *pages[] = {&m_libraryPage,      &m_recentPage, &m_saveStatesPage, &m_settingsPage, &m_emulatorButtonMapPage,
                          &m_moveScreenPage,   &m_folderPage,     &m_gameControlsPage, &m_achievementsPage,
                          &m_textInputPage,    &m_hotkeysPage,    &m_supportPage};
     for (MenuPage *page : pages)
@@ -343,6 +343,7 @@ void AppMenu::InitPages(UiRenderer &ui)
     }
 
     m_libraryPage.sidebarItem = SidebarLibrary;
+    m_recentPage.sidebarItem = SidebarRecentlyPlayed;
     m_saveStatesPage.sidebarItem = SidebarSaveStates;
     m_settingsPage.sidebarItem = SidebarSettings;
     m_emulatorButtonMapPage.sidebarItem = SidebarSettings;
@@ -352,7 +353,7 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_achievementsPage.sidebarItem = SidebarAchievements;
     m_textInputPage.sidebarItem = SidebarAchievements;
     m_hotkeysPage.sidebarItem = SidebarSettings;
-    m_supportPage.sidebarItem = SidebarSupport;
+    m_supportPage.sidebarItem = SidebarSettings; // reached through Settings > Support
 
     // Cross-page links
     m_settingsPage.emulatorButtonMapPage = &m_emulatorButtonMapPage;
@@ -361,6 +362,8 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_moveScreenPage.settingsPage = &m_settingsPage;
     m_settingsPage.folderPage = &m_folderPage;
     m_settingsPage.hotkeysPage = &m_hotkeysPage;
+    m_settingsPage.supportPage = &m_supportPage;
+    m_recentPage.gameControlsPage = &m_gameControlsPage;
     m_hotkeysPage.settingsPage = &m_settingsPage;
     m_libraryPage.gameControlsPage = &m_gameControlsPage;
     m_gameControlsPage.libraryPage = &m_libraryPage;
@@ -383,11 +386,14 @@ void AppMenu::InitPages(UiRenderer &ui)
         page->Init(ui, m_resources);
         page->SetLeftEdge([this]() { FocusSidebar(); });
     }
-    // The sidebar's own pages: B goes back to the game (or the sidebar).
-    for (MenuPage *page : {static_cast<MenuPage *>(&m_libraryPage), static_cast<MenuPage *>(&m_saveStatesPage),
-                           static_cast<MenuPage *>(&m_achievementsPage), static_cast<MenuPage *>(&m_settingsPage),
-                           static_cast<MenuPage *>(&m_supportPage)})
+    // The sidebar's own pages: B goes back to the game (or sidebar).
+    for (MenuPage *page : {static_cast<MenuPage *>(&m_libraryPage), static_cast<MenuPage *>(&m_recentPage),
+                           static_cast<MenuPage *>(&m_saveStatesPage), static_cast<MenuPage *>(&m_achievementsPage),
+                           static_cast<MenuPage *>(&m_settingsPage)})
         page->SetBackPress([this]() { BackFromPage(); });
+    // Support is now a child of Settings, not a sidebar entry.
+    m_supportPage.SetBackPress([this]() { StartTransition(&m_settingsPage, -1); });
+    m_supportPage.SetLeftEdge([this]() { StartTransition(&m_settingsPage, -1); });
 }
 
 // -----------------------------------------------------------------------
@@ -399,14 +405,14 @@ MenuPage *AppMenu::PageFor(int item)
     {
     case SidebarLibrary:
         return &m_libraryPage;
+    case SidebarRecentlyPlayed:
+        return &m_recentPage;
     case SidebarSaveStates:
         return &m_saveStatesPage;
     case SidebarAchievements:
         return &m_achievementsPage;
     case SidebarSettings:
         return &m_settingsPage;
-    case SidebarSupport:
-        return &m_supportPage;
     default:
         return nullptr;
     }
@@ -605,6 +611,18 @@ void AppMenu::HandlePointer(float deltaSeconds)
         p.lastY = p.y;
     }
     bool moved = p.present && (std::abs(p.x - p.lastX) > 0.01f || std::abs(p.y - p.lastY) > 0.01f);
+    // VR-only adaptation of yuk27/VBoyColor#16: a stationary controller
+    // always jitters slightly. After stick/D-pad navigation, let the
+    // highlight stay on that selection until the laser deliberately moves
+    // away (12 logical menu units, roughly 2 degrees).
+    if (m_resources.buttonMappingProfile == ButtonMappingProfile::Vr && p.navHeld)
+    {
+        constexpr float kNavRelease = 12.0f;
+        if (!p.present || std::hypot(p.x - p.navX, p.y - p.navY) > kNavRelease)
+            p.navHeld = false;
+        else
+            moved = false;
+    }
     bool clicked = p.present && p.down && !p.wasDown;
     const bool pressedNow = clicked; // (the moment it's pressed, whatever a laser's click waits for)
     bool longPressed = p.present && p.secondaryDown && !p.secondaryWasDown; // (the mouse's right button)
@@ -802,6 +820,7 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
         m_pointer.wasDown = m_pointer.down;
         m_pointer.scroll = 0.0f;
         m_pointer.pressed = m_pointer.dragging = false;
+        m_pointer.navHeld = false;
         return; // closed - no page should react to input meant for gameplay
     }
 
@@ -820,6 +839,20 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
         }
     }
 
+    // Only in VBoyColorVR: navigation wins over tiny Quest laser movement.
+    // This deliberately does not alter mouse hover in VBoyColor.exe.
+    if (m_resources.buttonMappingProfile == ButtonMappingProfile::Vr)
+    {
+        using namespace ButtonMapper;
+        const uint32_t nav = ButtonMapping[EmuButton_Up] | ButtonMapping[EmuButton_Down] |
+                             ButtonMapping[EmuButton_Left] | ButtonMapping[EmuButton_Right];
+        if ((buttonStates[0] | buttonStates[1] | buttonStates[2]) & nav)
+        {
+            m_pointer.navHeld = true;
+            m_pointer.navX = m_pointer.x;
+            m_pointer.navY = m_pointer.y;
+        }
+    }
     HandlePointer(deltaSeconds);
 
     const bool wasOpen = m_open;
@@ -891,7 +924,7 @@ std::vector<MenuHint> AppMenu::CurrentHints() const
         return {};
     std::vector<MenuHint> hints = page->Hints();
     // On the sidebar's own pages B goes back to the game.
-    const bool topLevel = page == &m_libraryPage || page == &m_saveStatesPage || page == &m_achievementsPage ||
+    const bool topLevel = page == &m_libraryPage || page == &m_recentPage || page == &m_saveStatesPage || page == &m_achievementsPage ||
                           page == &m_settingsPage || page == &m_supportPage;
     for (MenuHint &hint : hints)
         if (hint.icon == UiIconId::ButtonB && topLevel && game)
@@ -1031,13 +1064,12 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
     }
 
     // The pages.
-    // Order matches SidebarItem, so Support precedes Close game as requested.
-    // No special-case Y offsets: SidebarItemY compacts the remaining rows.
-    static constexpr const char *kNames[SidebarCount] = {"Resume", "Library", "Save states", "Achievements",
-                                                         "Settings", "Support", "Close game", "Quit"};
-    // Support's coffee-cup icon is custom-drawn in the loop below.
-    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume, UiIconId::RomList, UiIconId::SaveSlot,
-                                                      UiIconId::Trophy, UiIconId::Settings, UiIconId::None,
+    // "Recently played" replaces Support here, so the enlarged clock and
+    // existing Resume subtitle still have exactly the same vertical room.
+    static constexpr const char *kNames[SidebarCount] = {"Resume", "Library", "Recently played", "Save states",
+                                                         "Achievements", "Settings", "Close game", "Quit"};
+    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume, UiIconId::RomList, UiIconId::ResetView,
+                                                      UiIconId::SaveSlot, UiIconId::Trophy, UiIconId::Settings,
                                                       UiIconId::Back, UiIconId::Exit};
     const int active = TargetPage() ? TargetPage()->sidebarItem : -1;
     for (int i = 0; i < SidebarCount; ++i)
@@ -1063,16 +1095,13 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         else if (i == m_sidebarHover)
             ui.DrawQuadRounded(5.0f, y - 3.0f, 76.0f, h, kMenuHighlightColor, 5.0f);
         const XrColor4f color = (cursor || on) ? kMenuSelectionColor : enabled ? kMenuTextColor : WithAlpha(kMenuDimTextColor, 0.6f);
-        if (i == SidebarSupport)
-            SupportPage::DrawCoffeeCup(ui, 12.0f, y, kNavIconSize, color);
-        else
-            m_icons.Draw(ui, kIcons[i], 12.0f, y, kNavIconSize, 1.0f, color);
+        m_icons.Draw(ui, kIcons[i], 12.0f, y, kNavIconSize, 1.0f, color);
         // "Achievements" is longer than the other page titles and needs
         // the smaller card font to stay inside the 86-unit sidebar.
         const UiFontHandle font =
-            i == SidebarAchievements
-                ? ((cursor || on) ? m_resources.cardBoldFont : m_resources.cardFont)
-                : ((cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont);
+            i == SidebarRecentlyPlayed ? ((cursor || on) ? m_resources.captionBoldFont : m_resources.captionFont) :
+            i == SidebarAchievements ? ((cursor || on) ? m_resources.cardBoldFont : m_resources.cardFont) :
+                                       ((cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont);
         // Both Resume's game name and the two-step Close game/Quit
         // confirmation add a second line. Move the title up slightly to
         // give each subtitle breathing room inside its selected row.
