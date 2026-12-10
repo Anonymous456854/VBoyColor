@@ -180,7 +180,13 @@ void LibraryPage::OnShow()
     if (m_library)
         m_library->SetRecentView(m_recentView);
     if (m_grid)
-        m_grid->RefreshLabels(); // Preserve ROM selection even if scores changed sort order.
+    {
+        // Library and Recently played share the user's card/list preference,
+        // but each keeps its own selected ROM and scroll position.
+        if (m_settings)
+            m_grid->SetListView(m_settings->libraryListView);
+        m_grid->RefreshLabels();
+    } // Preserve ROM selection even if scores changed sort order.
 
     // On normal Library entry, highlight the currently running game. On
     // return from Game details, preserve the previous selection and scroll:
