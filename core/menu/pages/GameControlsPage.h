@@ -22,7 +22,7 @@ public:
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     std::string Title() const override { return "Game details"; }
-    std::string Subtitle() const override { return m_title; }
+    std::string Subtitle() const override;
     void OnShow() override { Rebuild(); }
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;
 

@@ -67,6 +67,9 @@ public:
     // Reads the ROMs folder again. Saved thumbnails show over the next
     // frames; missing or outdated ones get made while the menu is open.
     void Rescan();
+    // Flush work using old paths before the desktop changes folder roots.
+    bool PrepareFolderChange();
+    void ReloadFolders(bool gamesChanged);
     // Once per app frame, outside rendering (it uploads textures). allowed:
     // the menu is open - thumbnails are only made (and shown, and saved)
     // then; box art downloads either way.
@@ -105,6 +108,7 @@ public:
     void SetRecentView(bool enabled);
     bool IsRecentView() const { return m_recentView; }
     void SetMetadata(const std::string &name, Tag tag, int score, bool favorite);
+    bool MetadataSaveFailed() const { return m_metadataDirty; }
     // Only the games with a color pack. Which ones have one is known from
     // last time, and checked again (one game a frame while the menu's open)
     // - so a new pack shows its game within a moment.
@@ -135,7 +139,9 @@ private:
     void LoadArchive();
     void SaveArchive();
     void LoadMetadata();
-    void SaveMetadata();
+    bool SaveMetadata();
+    void LoadRecent();
+    bool m_metadataDirty = false;
     // Starts checking the next game waiting (see m_check): whether it has a
     // pack, and what its title screen would be made from.
     void CheckNext();
@@ -231,5 +237,7 @@ private:
     std::future<Checked> m_check;
     bool m_checkIsPack = false;
     std::optional<Checked> m_toMake; // checked, its title screen to make once the worker's free
-    std::future<void> m_saving;      // the file being written (SaveArchive)
+    std::future<bool> m_saving;      // the file being written (SaveArchive)
+    int m_archiveRetryDelay = 0;
+    bool m_discardDownload = false;
 };

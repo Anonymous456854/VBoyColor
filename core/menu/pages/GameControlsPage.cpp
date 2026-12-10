@@ -21,6 +21,13 @@ void GameControlsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
     m_menu.BackPress = [this]() { if (libraryPage) Navigate(libraryPage, -1); };
 }
 
+std::string GameControlsPage::Subtitle() const
+{
+    if (m_res && m_res->thumbnails && m_res->thumbnails->MetadataSaveFailed())
+        return "Save failed - edit again to retry";
+    return m_title;
+}
+
 void GameControlsPage::Open(const std::string &game, const std::string &title)
 {
     m_game = game;

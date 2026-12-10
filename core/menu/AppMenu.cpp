@@ -375,10 +375,15 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_achievementsPage.textInput = &m_textInputPage;
     // A kind's folder changed: the games folder's games, and the settings
     // written where they now live.
+    m_folderPage.beforeChange = [this](DataKind kind)
+    {
+        return (kind != DataKind::Games && kind != DataKind::Settings) ||
+               !m_resources.thumbnails || m_resources.thumbnails->PrepareFolderChange();
+    };
     m_folderPage.onChanged = [this](DataKind kind)
     {
-        if (kind == DataKind::Games && m_resources.thumbnails)
-            m_resources.thumbnails->Rescan();
+        if ((kind == DataKind::Games || kind == DataKind::Settings) && m_resources.thumbnails)
+            m_resources.thumbnails->ReloadFolders(kind == DataKind::Games);
         if ((kind == DataKind::Games || kind == DataKind::Settings) && m_resources.settings && m_resources.platform)
             m_resources.settings->Save(*m_resources.platform);
     };

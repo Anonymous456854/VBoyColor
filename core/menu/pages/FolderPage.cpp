@@ -115,9 +115,16 @@ void FolderPage::Choose(const std::string &path)
 {
     if (!m_platform)
         return;
+    if (beforeChange && !beforeChange(m_kind))
+    {
+        m_status = "Couldn't save library data - folder unchanged";
+        m_rebuild = true;
+        return;
+    }
+    const std::string before = m_platform->DataFolderPath(m_kind);
     const std::string result = m_platform->SetDataFolder(m_kind, path);
     m_status = result.empty() ? "Already there" : result;
-    if (!result.empty() && onChanged)
+    if (before != m_platform->DataFolderPath(m_kind) && onChanged)
         onChanged(m_kind);
     m_rebuild = true;
 }

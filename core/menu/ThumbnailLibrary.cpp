@@ -209,22 +209,7 @@ void ThumbnailLibrary::Init(UiRenderer &ui, Platform &platform, Emulator &emulat
     if (m_sortMode == SortMode::Recent)
         m_sortMode = SortMode::Az;
     m_onlyPacks = settings.libraryOnlyPacks;
-    {
-        const std::vector<uint8_t> bytes = platform.ReadRomsFile(kRecentName, true);
-        const std::string text(bytes.begin(), bytes.end());
-        for (size_t start = 0; start < text.size();)
-        {
-            size_t end = text.find('\n', start);
-            if (end == std::string::npos)
-                end = text.size();
-            std::string line = text.substr(start, end - start);
-            start = end + 1;
-            while (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            if (!line.empty())
-                m_recent.push_back(line);
-        }
-    }
+    LoadRecent();
     LoadArchive();
     // Re-read manual artwork each launch (so replacing a PNG takes effect).
     // Keep only remote covers from this square-format version; neither old
@@ -262,8 +247,31 @@ const char *ThumbnailLibrary::SortLabel(SortMode mode)
     }
 }
 
+void ThumbnailLibrary::LoadRecent()
+{
+    m_recent.clear();
+    {
+        const std::vector<uint8_t> bytes = m_platform->ReadRomsFile(kRecentName, true);
+        const std::string text(bytes.begin(), bytes.end());
+        for (size_t start = 0; start < text.size();)
+        {
+            size_t end = text.find('\n', start);
+            if (end == std::string::npos)
+                end = text.size();
+            std::string line = text.substr(start, end - start);
+            start = end + 1;
+            while (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            if (!line.empty())
+                m_recent.push_back(line);
+        }
+    }
+    if (m_recent.size() > 200) m_recent.resize(200);
+}
+
 void ThumbnailLibrary::LoadMetadata()
 {
+    m_metadataDirty = false;
     m_metadata.clear();
     const auto bytes = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
     const std::string content(bytes.begin(), bytes.end());
@@ -296,7 +304,7 @@ void ThumbnailLibrary::LoadMetadata()
     }
 }
 
-void ThumbnailLibrary::SaveMetadata()
+bool ThumbnailLibrary::SaveMetadata()
 {
     std::vector<std::string> names;
     for (const auto &item : m_metadata) names.push_back(item.first);
@@ -313,7 +321,9 @@ void ThumbnailLibrary::SaveMetadata()
         if (m.favorite) text += "favorite";
         text += "\n";
     }
-    m_platform->WriteRomsFile("BoxArt/metadata.tsv", false, text.data(), text.size());
+    m_metadataDirty = !m_platform->WriteRomsFile("BoxArt/metadata.tsv", false, text.data(), text.size());
+    if (m_metadataDirty) std::fprintf(stderr, "[Library] Could not save BoxArt/metadata.tsv; changes remain in memory.\n");
+    return !m_metadataDirty;
 }
 
 void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite)
@@ -492,6 +502,79 @@ int ThumbnailLibrary::IndexOf(const std::string &name) const
         if (m_games[i].rom.name == name)
             return static_cast<int>(i);
     return -1;
+}
+
+bool ThumbnailLibrary::PrepareFolderChange()
+{
+    if (m_metadataDirty && !SaveMetadata()) return false;
+    // Wait only during an explicit folder change, before paths are changed.
+    // Never block the render loop on an in-flight archive during normal use.
+    if (m_saving.valid() && !m_saving.get()) m_archiveDirty = true;
+    if (m_archiveDirty)
+    {
+        SaveArchive();
+        if (m_saving.valid() && !m_saving.get())
+        {
+            m_archiveDirty = true;
+            std::fprintf(stderr, "[Library] Could not flush thumbnail archive before folder change.\n");
+            return false;
+        }
+    }
+    if (m_check.valid()) FinishCheck(m_check.get());
+    if (m_card.valid()) FinishCard();
+    // Resume queued work if the folder chooser is cancelled or fails.
+    if (m_toMake) Recheck(m_toMake->name);
+    m_toMake.reset();
+    const std::string making = m_making;
+    m_emulator->StopThumbnails();
+    m_making.clear();
+    if (!making.empty()) Recheck(making);
+    std::string name;
+    std::vector<uint8_t> rgb;
+    while (m_emulator->TakeThumbnail(name, rgb)) {}
+    // FinishCheck/FinishCard can dirty the archive after the first flush.
+    if (m_archiveDirty)
+    {
+        SaveArchive();
+        if (m_saving.valid() && !m_saving.get())
+        {
+            m_archiveDirty = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+void ThumbnailLibrary::ReloadFolders(bool gamesChanged)
+{
+    // Invalidate old-folder artwork and ROM checks even when a new ROM
+    // has the same filename. Reuse texture handles, not old contents.
+    if (m_check.valid()) { m_check.wait(); (void)m_check.get(); }
+    if (m_card.valid()) { m_card.wait(); (void)m_card.get(); }
+    if (m_saving.valid()) { m_saving.wait(); (void)m_saving.get(); }
+    m_toMake.reset();
+    m_emulator->StopThumbnails();
+    m_making.clear();
+    std::string name;
+    std::vector<uint8_t> rgb;
+    while (m_emulator->TakeThumbnail(name, rgb)) {}
+    m_discardDownload = !m_downloading.empty();
+    for (const Game &game : m_games)
+        if (game.texture.IsValid()) m_spareTextures.push_back(game.texture);
+    m_games.clear();
+    m_shownCount = 0;
+    m_saved.clear();
+    m_archiveDirty = false;
+    m_framesSinceSave = 0;
+    m_archiveRetryDelay = 0;
+    m_downloadsUnavailable = false;
+    LoadRecent();
+    LoadArchive();
+    for (auto it = m_saved.begin(); it != m_saved.end();)
+        it = it->first.compare(0, std::strlen(kBoxPrefix), kBoxPrefix) == 0 &&
+                     it->second.key != kRemoteKey ? m_saved.erase(it) : std::next(it);
+    if (gamesChanged) LoadMetadata();
+    Rescan();
 }
 
 void ThumbnailLibrary::Rescan()
@@ -814,6 +897,7 @@ void ThumbnailLibrary::Update(bool allowed)
         const bool wasMaking = name == m_making;
         if (wasMaking)
             m_making.clear();
+        if (!game) continue; // ROM removed while the worker was running
         if (rgb.size() != static_cast<size_t>(Emulator::kPreviewWidth) * Emulator::kPreviewHeight * 3)
         {
             if (game)
@@ -876,6 +960,12 @@ void ThumbnailLibrary::Update(bool allowed)
         const int state = m_platform->PollDownload(bytes);
         if (state != 0)
         {
+            if (m_discardDownload)
+            {
+                m_discardDownload = false;
+                m_downloading.clear();
+                return; // result belonged to the previous folder
+            }
             if (state != 1) bytes.clear();
             m_card = std::async(std::launch::async,
                                 [name = m_downloading, bytes = std::move(bytes)]()
@@ -913,8 +1003,18 @@ void ThumbnailLibrary::Update(bool allowed)
 
     // Kept: once everything's done, or now and then while making them - while
     // the menu's open (the file's big enough for a game to stutter).
+    if (m_saving.valid() && m_saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+        if (!m_saving.get())
+        {
+            m_archiveDirty = true;
+            m_archiveRetryDelay = kSaveEveryFrames;
+            std::fprintf(stderr, "[Library] Thumbnail archive write failed; will retry.\n");
+        }
+    }
+    if (allowed && m_archiveRetryDelay > 0) --m_archiveRetryDelay;
     if (m_archiveDirty && m_framesSinceSave < kSaveEveryFrames) ++m_framesSinceSave;
-    if (allowed && m_archiveDirty && (m_framesSinceSave >= kSaveEveryFrames || (!m_check.valid() && !m_toMake && m_making.empty() && Remaining() == 0 && !BoxArtToCome())))
+    if (allowed && m_archiveRetryDelay == 0 && m_archiveDirty && (m_framesSinceSave >= kSaveEveryFrames || (!m_check.valid() && !m_toMake && m_making.empty() && Remaining() == 0 && !BoxArtToCome())))
         SaveArchive();
 }
 
@@ -1047,7 +1147,7 @@ void ThumbnailLibrary::SaveArchive()
     {
         if (m_saving.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return; // (still writing the last one - next time)
-        m_saving.get();
+        if (!m_saving.get()) m_archiveDirty = true;
     }
     std::vector<uint8_t> bytes(kArchiveMagic, kArchiveMagic + 8);
     AppendLe(bytes, static_cast<uint32_t>(m_saved.size()), 4);
@@ -1062,7 +1162,7 @@ void ThumbnailLibrary::SaveArchive()
     // (written on a thread of its own: a few MB through the system's folder
     // access would hold the menu up)
     m_saving = std::async(std::launch::async, [platform = m_platform, bytes = std::move(bytes)]()
-                          { platform->WriteRomsFile(kArchiveName, true, bytes.data(), bytes.size()); });
+                          { return platform->WriteRomsFile(kArchiveName, true, bytes.data(), bytes.size()); });
     m_archiveDirty = false;
     m_framesSinceSave = 0;
 }

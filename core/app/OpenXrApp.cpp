@@ -969,7 +969,7 @@ void OpenXrApp::RenderFrame()
 
     // Consume the physical Select+Start chord until BOTH keys are released.
     // Otherwise the opening frame also triggers Library's Select/Edit action.
-    constexpr uint32_t chord = ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Back] |
+    const uint32_t chord = ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Back] |
                                ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Enter];
     if (m_gamepadMenuButtonPressed && (m_gamepadButtonState & chord) == chord)
         m_blockMenuChord = true;

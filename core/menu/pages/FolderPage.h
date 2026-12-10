@@ -20,6 +20,7 @@ public:
     // Something changed (SettingsPage refreshes its rows, the library
     // rescans the games folder...).
     std::function<void(DataKind)> onChanged;
+    std::function<bool(DataKind)> beforeChange;
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     std::string Title() const override;
