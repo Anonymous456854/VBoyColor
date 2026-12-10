@@ -903,12 +903,40 @@ void AppMenu::DrawHints(UiRenderer &ui)
 {
     const float lineY = kMenuHeight - kHintsHeight;
     ui.DrawQuad(kContentX - 2.0f, lineY, kContentRight - kContentX + 4.0f, 0.6f, kMenuLineColor);
-    constexpr float kIcon = 10.0f, kIconGap = 3.0f, kGroupGap = 9.0f;
+    constexpr float kIcon = 10.0f;
     const float centerY = lineY + kHintsHeight / 2.0f + 0.5f;
-    const UiFontHandle font = m_resources.cardFont;
+    const auto hints = CurrentHints();
+    UiFontHandle font = m_resources.cardFont;
+    float iconGap = 3.0f, groupGap = 9.0f;
+
+    // Full Library shortcuts can include "High to low score", plus Edit.
+    // Fit all five hints inside the 282-unit content area while keeping
+    // their real pointer hitboxes aligned with their visible text.
+    const auto requiredWidth = [&](UiFontHandle textFont)
+    {
+        float width = 0.0f;
+        for (const MenuHint &hint : hints)
+        {
+            const float iconWidth = hint.keycap.empty()
+                ? kIcon : std::max(19.0f, ui.GetTextWidth(m_resources.cardBoldFont, hint.keycap) + 7.0f);
+            width += iconWidth + iconGap + ui.GetTextWidth(textFont, hint.label) + groupGap;
+        }
+        return hints.empty() ? 0.0f : width - groupGap;
+    };
+    const float availableWidth = kContentRight - kContentX - 2.0f;
+    if (requiredWidth(font) > availableWidth)
+        groupGap = 5.0f; // keep the normal font if tighter grouping is enough
+    if (requiredWidth(font) > availableWidth)
+        font = m_resources.captionFont;
+    if (requiredWidth(font) > availableWidth)
+    {
+        iconGap = 2.0f;
+        groupGap = 3.0f;
+    }
+
     float x = kContentX;
     m_hintRects.clear();
-    for (const MenuHint &hint : CurrentHints())
+    for (const MenuHint &hint : hints)
     {
         const float x0 = x;
         // Shoulder shortcuts need visible letter keycaps, not the mapping
@@ -927,7 +955,7 @@ void AppMenu::DrawHints(UiRenderer &ui)
             const float labelW = ui.GetTextWidth(keyFont, hint.keycap);
             ui.DrawText(keyFont, hint.keycap, x + (keyW - labelW) / 2.0f,
                         TextY(ui, keyFont, centerY), 1.0f, kMenuSidebarColor);
-            x += keyW + kIconGap;
+            x += keyW + iconGap;
         }
         else if (hint.icon == UiIconId::MapTriggerLeft || hint.icon == UiIconId::MapTriggerRight)
         {
@@ -946,11 +974,11 @@ void AppMenu::DrawHints(UiRenderer &ui)
         else
             m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
         if (hint.keycap.empty())
-            x += kIcon + kIconGap;
+            x += kIcon + iconGap;
         ui.DrawText(font, hint.label, x, TextY(ui, font, centerY), 1.0f, kMenuDimTextColor);
         x += ui.GetTextWidth(font, hint.label);
         m_hintRects.push_back({hint.icon, x0 - 2.0f, x + 2.0f});
-        x += kGroupGap;
+        x += groupGap;
     }
 }
 
