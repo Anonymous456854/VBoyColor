@@ -204,6 +204,10 @@ void ThumbnailLibrary::Init(UiRenderer &ui, Platform &platform, Emulator &emulat
     m_boxArt = settings.downloadBoxArt; // controls remote downloads only; local covers always appear
     m_sortMode = static_cast<SortMode>(std::clamp(settings.librarySortMode, 0,
                               static_cast<int>(SortMode::Count) - 1));
+    // Existing settings may have saved the old Recent sort option.
+    // That view now has its own sidebar tab, so Library starts in A-Z.
+    if (m_sortMode == SortMode::Recent)
+        m_sortMode = SortMode::Az;
     m_onlyPacks = settings.libraryOnlyPacks;
     {
         const std::vector<uint8_t> bytes = platform.ReadRomsFile(kRecentName, true);
@@ -326,12 +330,19 @@ void ThumbnailLibrary::Sort()
         return it == m_recent.end() ? static_cast<int>(m_recent.size()) : static_cast<int>(it - m_recent.begin());
     };
     // (with only the games with a pack, the others go last - not shown)
-    auto hidden = [this](const Game &game) { return m_onlyPacks && !game.hasPack; };
+    auto hidden = [this, &recentRank](const Game &game)
+    {
+        // A standalone Recently played tab lists ONLY historical entries.
+        // The Library's own color-pack filter does not hide them here.
+        if (m_recentView)
+            return recentRank(game.rom.name) >= static_cast<int>(m_recent.size());
+        return m_onlyPacks && !game.hasPack;
+    };
     std::stable_sort(m_games.begin(), m_games.end(), [&](const Game &a, const Game &b)
                      {
                          if (hidden(a) != hidden(b))
                              return !hidden(a);
-                         if (m_sortMode == SortMode::Recent)
+                         if (m_recentView || m_sortMode == SortMode::Recent)
                          {
                              const int ra = recentRank(a.rom.name), rb = recentRank(b.rom.name);
                              if (ra != rb) return ra < rb;
@@ -416,6 +427,14 @@ void ThumbnailLibrary::CheckPackNext()
     }
 }
 
+void ThumbnailLibrary::SetRecentView(bool enabled)
+{
+    if (m_recentView == enabled)
+        return;
+    m_recentView = enabled;
+    Sort(); // Reuses the same cached thumbnails; no new allocation or fetch.
+}
+
 void ThumbnailLibrary::SetSortMode(SortMode mode)
 {
     if (mode < SortMode::Az || mode >= SortMode::Count || m_sortMode == mode)
@@ -434,7 +453,7 @@ void ThumbnailLibrary::NotePlayed(const std::string &name)
     for (const std::string &line : m_recent)
         text += line + "\n";
     m_platform->WriteRomsFile(kRecentName, true, text.data(), text.size());
-    if (m_sortMode == SortMode::Recent)
+    if (m_recentView || m_sortMode == SortMode::Recent)
         Sort();
 }
 

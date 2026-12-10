@@ -8,6 +8,9 @@
 
 namespace
 {
+    // A small, Library-only reduction gives four-column titles more room,
+    // without shrinking the already-small score/category badges.
+    constexpr float kCardTitleScale = 0.94f;
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
     constexpr float kLabelHeight = 34.0f;   // allow a second badge line on narrower four-column cards
@@ -188,7 +191,8 @@ void LibraryGrid::RefreshLabels()
     const UiMenuResources &r = *m_resources;
     const UiFontHandle titleFont = m_listView ? r.bodyFont : r.cardFont;
     const UiFontHandle titleBold = m_listView ? r.bodyBoldFont : r.cardBoldFont;
-    const float width = m_listView ? CardWidth() - kListThumbWidth - 40.0f : CardWidth() - 2.0f;
+    const float width = m_listView ? CardWidth() - kListThumbWidth - 40.0f
+                                  : (CardWidth() - 2.0f) / kCardTitleScale;
     m_titles.clear();
     m_titlesBold.clear();
     m_details.clear();
@@ -431,7 +435,7 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
             // Keep the title close to the final badge row, even when the
             // longer Unreleased/Homebrew badges need a second line.
             ui.DrawText(font, title, x + 1.0f,
-                        TextY(ui, font, y + thumbH + 8.2f + badgeHeight), 1.0f, titleColor);
+                        TextY(ui, font, y + thumbH + 8.2f + badgeHeight), kCardTitleScale, titleColor);
         }
     }
 

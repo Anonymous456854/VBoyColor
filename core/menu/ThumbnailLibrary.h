@@ -99,6 +99,10 @@ public:
     SortMode GetSortMode() const { return m_sortMode; }
     void SetSortRecent(bool recent) { SetSortMode(recent ? SortMode::Recent : SortMode::Az); }
     bool IsSortRecent() const { return m_sortMode == SortMode::Recent; }
+    // Dedicated Recently played sidebar page. Uses the existing recent.txt
+    // history, without changing the Library's saved sort choice.
+    void SetRecentView(bool enabled);
+    bool IsRecentView() const { return m_recentView; }
     void SetMetadata(const std::string &name, Tag tag, int score);
     // Only the games with a color pack. Which ones have one is known from
     // last time, and checked again (one game a frame while the menu's open)
@@ -173,6 +177,7 @@ private:
     std::vector<std::string> m_recent;
     std::string m_lastPlayed;
     SortMode m_sortMode = SortMode::Az;
+    bool m_recentView = false; // only show games actually played
     struct Metadata { Tag tag = Tag::None; int score = -1; };
     std::unordered_map<std::string, Metadata> m_metadata;
     // Manual covers by exact ROM filename stem (png/jpg/jpeg).
