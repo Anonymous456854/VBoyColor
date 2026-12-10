@@ -36,7 +36,7 @@ public:
     // when the games changed - and keeps the selection on the same game
     // (they may have moved: sorted, filtered).
     void RefreshLabels(bool keepPosition = false);
-    void InvalidateLabels() { m_labelsFor = -1; }
+    void InvalidateLabels() { m_labelsList = !m_listView; }
 
     int PressedUp() override;
     int PressedDown() override;

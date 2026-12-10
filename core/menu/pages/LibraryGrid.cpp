@@ -197,7 +197,7 @@ void LibraryGrid::RememberSelected()
 void LibraryGrid::RefreshLabels(bool keepPosition)
 {
     const auto games = m_library->Games();
-    if (m_labelsFor == m_library->Version() && m_labelsList == m_listView)
+    if (!keepPosition && m_labelsFor == m_library->Version() && m_labelsList == m_listView)
         return;
     if (keepPosition)
     {

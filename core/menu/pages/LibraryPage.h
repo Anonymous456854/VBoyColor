@@ -51,6 +51,7 @@ private:
     void ApplySort(int index);
     void DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha);
     bool m_sortOpen = false;
+    bool m_sortPointerConsumed = false;
     int m_sortCursor = 0;
     void EditSelected();
     void ToggleFilter();

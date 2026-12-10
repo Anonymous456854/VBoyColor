@@ -333,10 +333,15 @@ void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, 
 
 void ThumbnailLibrary::Sort()
 {
-    auto recentRank = [this](const std::string &name)
+    // Build ranks once per sort instead of searching history in each comparison.
+    std::unordered_map<std::string, int> recentRanks;
+    if (m_recentView || m_sortMode == SortMode::Recent)
+        for (size_t i = 0; i < m_recent.size(); ++i)
+            recentRanks.emplace(m_recent[i], static_cast<int>(i));
+    auto recentRank = [this, &recentRanks](const std::string &name)
     {
-        const auto it = std::find(m_recent.begin(), m_recent.end(), name);
-        return it == m_recent.end() ? static_cast<int>(m_recent.size()) : static_cast<int>(it - m_recent.begin());
+        const auto it = recentRanks.find(name);
+        return it == recentRanks.end() ? static_cast<int>(m_recent.size()) : it->second;
     };
     // (with only the games with a pack, the others go last - not shown)
     auto hidden = [this, &recentRank](const Game &game)
@@ -402,7 +407,7 @@ void ThumbnailLibrary::SetHasPack(Game &game, bool hasPack)
     if (game.hasPack != hasPack)
     {
         game.hasPack = hasPack;
-        if (m_onlyPacks)
+        if (m_onlyPacks && !m_recentView)
             m_resort = true;
     }
     // Known next time too (the file keeps it with the game's pictures).
@@ -499,7 +504,8 @@ void ThumbnailLibrary::Rescan()
     m_noBoxArt.clear();
     m_coverScanExhausted = false;
     // Even without a folder, run cleanup and reset the shown count below.
-    const auto roms = m_platform->HasRomsFolder() ? m_platform->ScanRoms() : decltype(m_platform->ScanRoms()){};
+    const bool hasFolder = m_platform->HasRomsFolder();
+    const auto roms = hasFolder ? m_platform->ScanRoms() : decltype(m_platform->ScanRoms()){};
     for (const RomEntry &rom : roms)
     {
         Game game;
@@ -559,6 +565,8 @@ void ThumbnailLibrary::Rescan()
     for (Game &old : previous)
         if (old.texture.IsValid())
             m_spareTextures.push_back(old.texture);
+
+    if (!hasFolder) return; // no folder to write to; keep cached archive for now
 
     // Do not indefinitely retain CPU-side JPEG/PNG cache entries for games
     // no longer in the selected Games folder. This runs only on a rescan,
@@ -845,7 +853,7 @@ void ThumbnailLibrary::Update(bool allowed)
                                                    game->hasPack != title->second.hasPack)
         {
             game->hasPack = title->second.hasPack; // (as last known)
-            m_resort = m_resort || m_onlyPacks;
+            m_resort = m_resort || (m_onlyPacks && !m_recentView);
         }
         int w = 0, h = 0, channels = 0;
         stbi_uc *pixels = stbi_load_from_memory(saved->png.data(), static_cast<int>(saved->png.size()), &w, &h, &channels, 3);

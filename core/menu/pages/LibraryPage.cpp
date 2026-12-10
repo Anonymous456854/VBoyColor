@@ -188,6 +188,7 @@ bool LibraryPage::DismissOverlay()
 void LibraryPage::OnShow()
 {
     DismissOverlay();
+    m_sortPointerConsumed = false;
     if (m_library)
         m_library->SetRecentView(m_recentView);
     if (m_grid)
@@ -214,15 +215,26 @@ void LibraryPage::OnShow()
 
 void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds)
 {
+    using namespace ButtonMapper;
+    auto fresh = [&](int device, int button) {
+        return (buttonState[device] & ButtonMapping[button]) && !(lastButtonState[device] & ButtonMapping[button]);
+    };
+    auto any = [&](int button) { return fresh(DeviceGamepad, button) || fresh(DeviceLeftTouch, button) || fresh(DeviceRightTouch, button); };
+    const bool vb = !m_settings || m_settings->virtualBoyControllerMode;
+    const bool sortPressed = vb ? fresh(DeviceGamepad, EmuButton_LShoulder) : any(EmuButton_X);
+    if (m_sortPointerConsumed)
+    {
+        m_sortPointerConsumed = false;
+        return;
+    }
+    if (!m_sortOpen && !m_recentView && m_grid && sortPressed)
+    {
+        ToggleSort();
+        return; // no simultaneous grid input on the opening frame
+    }
     if (m_sortOpen)
     {
-        using namespace ButtonMapper;
-        auto fresh = [&](int device, int button) {
-            return (buttonState[device] & ButtonMapping[button]) && !(lastButtonState[device] & ButtonMapping[button]);
-        };
-        auto any = [&](int button) { return fresh(DeviceGamepad, button) || fresh(DeviceLeftTouch, button) || fresh(DeviceRightTouch, button); };
-        const bool vb = !m_settings || m_settings->virtualBoyControllerMode;
-        if (any(EmuButton_B) || (vb ? fresh(DeviceGamepad, EmuButton_LShoulder) : any(EmuButton_X)))
+        if (any(EmuButton_B) || sortPressed)
             DismissOverlay();
         else if (any(EmuButton_A))
             ApplySort(m_sortCursor);
@@ -471,9 +483,9 @@ void LibraryPage::HandlePointer(const MenuPointer &pointer)
         if (inside && row >= 0 && row < kSortCount)
         {
             if (pointer.moved || pointer.clicked) m_sortCursor = row;
-            if (pointer.clicked) ApplySort(row);
+            if (pointer.clicked) { m_sortPointerConsumed = true; ApplySort(row); }
         }
-        else if (pointer.clicked) DismissOverlay();
+        else if (pointer.clicked) { m_sortPointerConsumed = true; DismissOverlay(); }
         return;
     }
     if (!m_recentView && ShowsArChip() && pointer.clicked && pointer.x >= kArX && pointer.x <= kArX + kArW && pointer.y >= kChipY &&
@@ -504,5 +516,6 @@ void LibraryPage::HandlePointer(const MenuPointer &pointer)
             ToggleView();
         return;
     }
+    if (m_grid) m_grid->RefreshLabels(); // before hit-testing possibly reordered games
     MenuPage::HandlePointer(pointer);
 }
