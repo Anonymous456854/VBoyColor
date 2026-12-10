@@ -1064,13 +1064,12 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
     }
 
     // The pages.
-    // "Recently played" replaces Support here, so the enlarged clock and
-    // existing Resume subtitle still have exactly the same vertical room.
-    static constexpr const char *kNames[SidebarCount] = {"Resume", "Library", "Recently played", "Save states",
-                                                         "Achievements", "Settings", "Close game", "Quit"};
-    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume, UiIconId::RomList, UiIconId::ResetView,
-                                                      UiIconId::SaveSlot, UiIconId::Trophy, UiIconId::Settings,
-                                                      UiIconId::Back, UiIconId::Exit};
+    // Recents uses the regular sidebar font; Close game sits next to Resume.
+    static constexpr const char *kNames[SidebarCount] = {"Resume", "Close game", "Library", "Recents",
+                                                         "Save states", "Achievements", "Settings", "Quit"};
+    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume, UiIconId::Back, UiIconId::RomList,
+                                                      UiIconId::ResetView, UiIconId::SaveSlot, UiIconId::Trophy,
+                                                      UiIconId::Settings, UiIconId::Exit};
     const int active = TargetPage() ? TargetPage()->sidebarItem : -1;
     for (int i = 0; i < SidebarCount; ++i)
     {
@@ -1099,7 +1098,6 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         // "Achievements" is longer than the other page titles and needs
         // the smaller card font to stay inside the 86-unit sidebar.
         const UiFontHandle font =
-            i == SidebarRecentlyPlayed ? ((cursor || on) ? m_resources.captionBoldFont : m_resources.captionFont) :
             i == SidebarAchievements ? ((cursor || on) ? m_resources.cardBoldFont : m_resources.cardFont) :
                                        ((cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont);
         // Both Resume's game name and the two-step Close game/Quit

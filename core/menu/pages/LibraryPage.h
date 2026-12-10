@@ -31,7 +31,7 @@ public:
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     void OnShow() override;
     void ResetSelection() override {}
-    std::string Title() const override { return m_recentView ? "Recently played" : "Library"; }
+    std::string Title() const override { return m_recentView ? "Recents" : "Library"; }
     std::string Subtitle() const override;
     std::vector<MenuHint> Hints() const override;
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;

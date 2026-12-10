@@ -58,6 +58,7 @@ public:
         int order = 0;           // its place A-Z (the ROMs folder's order)
         Tag tag = Tag::None;
         int score = -1; // Unrated; 0..100 otherwise
+        bool favorite = false;
         bool failed = false;  // it couldn't be made
         UiImageHandle texture;
     };
@@ -103,7 +104,7 @@ public:
     // history, without changing the Library's saved sort choice.
     void SetRecentView(bool enabled);
     bool IsRecentView() const { return m_recentView; }
-    void SetMetadata(const std::string &name, Tag tag, int score);
+    void SetMetadata(const std::string &name, Tag tag, int score, bool favorite);
     // Only the games with a color pack. Which ones have one is known from
     // last time, and checked again (one game a frame while the menu's open)
     // - so a new pack shows its game within a moment.
@@ -178,7 +179,7 @@ private:
     std::string m_lastPlayed;
     SortMode m_sortMode = SortMode::Az;
     bool m_recentView = false; // only show games actually played
-    struct Metadata { Tag tag = Tag::None; int score = -1; };
+    struct Metadata { Tag tag = Tag::None; int score = -1; bool favorite = false; };
     std::unordered_map<std::string, Metadata> m_metadata;
     // Manual covers by exact ROM filename stem (png/jpg/jpeg).
     std::unordered_map<std::string, std::string> m_localBoxPaths;

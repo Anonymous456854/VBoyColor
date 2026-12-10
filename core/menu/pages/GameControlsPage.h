@@ -32,6 +32,7 @@ public:
 private:
     void Rebuild();
     void ChangeTag(int delta);
+    void ToggleFavorite();
     void OpenScoreEditor();
     void AcceptScoreText(const std::string &typed);
     void ClearScore();
@@ -41,9 +42,10 @@ private:
     const UiMenuResources *m_res = nullptr;
     Platform *m_platform = nullptr;
     std::shared_ptr<MenuList> m_list;
-    std::shared_ptr<MenuList::Entry> m_tagEntry, m_scoreEntry;
+    std::shared_ptr<MenuList::Entry> m_tagEntry, m_scoreEntry, m_favoriteEntry;
     int m_tag = 0; // 0 unassigned, 1 Official, 2 Unreleased, 3 Homebrew
     int m_score = -1; // unset or 0..100
+    bool m_favorite = false;
     bool m_invalidScore = false;
     bool m_focusScoreOnReturn = false;
     std::string m_game, m_title;

@@ -283,9 +283,15 @@ void ThumbnailLibrary::LoadMetadata()
         if (label == "Official") meta.tag = Tag::Official;
         else if (label == "Unreleased") meta.tag = Tag::Unreleased;
         else if (label == "Homebrew") meta.tag = Tag::Homebrew;
+        // The fourth column is optional so legacy three-column files still load.
+        // Isolate the score so a blank rating on a favorite remains unrated.
+        const size_t c = row.find('\t', b + 1);
+        const std::string scoreText = row.substr(b + 1, c == std::string::npos ? c : c - b - 1);
         int score = -1;
-        if (std::sscanf(row.c_str() + b + 1, "%d", &score) == 1 && score >= 0 && score <= 100)
+        if (std::sscanf(scoreText.c_str(), "%d", &score) == 1 && score >= 0 && score <= 100)
             meta.score = score;
+        if (c != std::string::npos)
+            meta.favorite = row.substr(c + 1) == "favorite";
         m_metadata[name] = meta;
     }
 }
@@ -295,28 +301,31 @@ void ThumbnailLibrary::SaveMetadata()
     std::vector<std::string> names;
     for (const auto &item : m_metadata) names.push_back(item.first);
     std::sort(names.begin(), names.end());
-    std::string text = "# VBoy Color portable library metadata v1: ROM filename stem, tag, score (0..100 or blank)\n";
+    std::string text = "# VBoy Color portable library metadata v2: ROM filename stem, tag, score (0..100 or blank), favorite (favorite or blank)\n";
     for (const std::string &name : names)
     {
         const Metadata &m = m_metadata.at(name);
-        if (m.tag == Tag::None && m.score < 0) continue;
+        if (m.tag == Tag::None && m.score < 0 && !m.favorite) continue;
         const char *tag = m.tag == Tag::None ? "" : TagLabel(m.tag);
         text += name + "\t" + tag + "\t";
         if (m.score >= 0) text += std::to_string(m.score);
+        text += "\t";
+        if (m.favorite) text += "favorite";
         text += "\n";
     }
     m_platform->WriteRomsFile("BoxArt/metadata.tsv", false, text.data(), text.size());
 }
 
-void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score)
+void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite)
 {
     if (name.empty()) return;
     score = std::clamp(score, -1, 100);
-    m_metadata[name] = {tag, score};
+    m_metadata[name] = {tag, score, favorite};
     if (Game *game = Find(name))
     {
         game->tag = tag;
         game->score = score;
+        game->favorite = favorite;
     }
     SaveMetadata();
     Sort();
@@ -346,13 +355,19 @@ void ThumbnailLibrary::Sort()
                          {
                              const int ra = recentRank(a.rom.name), rb = recentRank(b.rom.name);
                              if (ra != rb) return ra < rb;
+                             return a.order < b.order; // Recents ignores all Library priorities.
                          }
+                         if (m_sortMode == SortMode::Az && a.favorite != b.favorite)
+                             return a.favorite;
                          if (m_sortMode == SortMode::Official || m_sortMode == SortMode::Unreleased ||
                              m_sortMode == SortMode::Homebrew)
                          {
                              const Tag category = m_sortMode == SortMode::Official ? Tag::Official
                                    : m_sortMode == SortMode::Unreleased ? Tag::Unreleased : Tag::Homebrew;
                              if ((a.tag == category) != (b.tag == category)) return a.tag == category;
+                             // Favorites only lead within the requested category, never among outsiders.
+                             if (a.tag == category && b.tag == category && a.favorite != b.favorite)
+                                 return a.favorite;
                          }
                          if (m_sortMode == SortMode::Score)
                          {
@@ -494,6 +509,7 @@ void ThumbnailLibrary::Rescan()
         {
             game.tag = meta->second.tag;
             game.score = meta->second.score;
+            game.favorite = meta->second.favorite;
         }
         for (const char *extension : {".png", ".jpg", ".jpeg"})
         {

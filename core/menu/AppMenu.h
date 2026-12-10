@@ -30,8 +30,8 @@ struct AppSettings;
 class Platform;
 
 // Top-level menu system: a sidebar on the left (the VBoy Color logo, the
-// pages - Resume, Library, Recently played, Save states, Achievements, Settings,
-// then Close game and Quit where they apply, and the clock)
+// pages - Resume, Close game when available, Library, Recents, Save states,
+// Achievements, Settings, Quit where available, and the clock)
 // and the current page right of it, with the button hints along the bottom.
 // The focus is either in the sidebar (Up/Down pick a page, which shows
 // right away; A/Right go into it) or in the page (Left at its edge, or B,
@@ -55,12 +55,12 @@ public:
     enum SidebarItem
     {
         SidebarResume,
+        SidebarCloseGame, // (while a game runs: back to the library, nothing running)
         SidebarLibrary,
         SidebarRecentlyPlayed,
         SidebarSaveStates,
         SidebarAchievements,
         SidebarSettings,
-        SidebarCloseGame, // (while a game runs: back to the library, nothing running)
         SidebarQuit,      // (where the app can close itself - Platform::CanQuit)
         SidebarCount
     };

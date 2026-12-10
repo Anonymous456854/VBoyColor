@@ -48,12 +48,14 @@ void GameControlsPage::Rebuild()
 
     m_tag = 0;
     m_score = -1;
+    m_favorite = false;
     if (m_res->thumbnails)
         for (const auto &game : m_res->thumbnails->Games())
             if (game.rom.name == m_game)
             {
                 m_tag = static_cast<int>(game.tag);
                 m_score = game.score;
+                m_favorite = game.favorite;
                 break;
             }
 
@@ -66,6 +68,9 @@ void GameControlsPage::Rebuild()
     m_scoreEntry->opensPage = true;
     m_list->AddEntry("Clear score", [this](MenuItem *) { ClearScore(); },
                      nullptr, nullptr, UiIconId::Reset);
+    m_favoriteEntry = m_list->AddEntry("Favorite Game", [this](MenuItem *) { ToggleFavorite(); },
+                                      [this](MenuItem *) { ToggleFavorite(); },
+                                      [this](MenuItem *) { ToggleFavorite(); }, UiIconId::None);
     UpdateDetailsLabels();
     m_list->AddSpacer(kGroupGap);
     m_list->AddHeader("Gamepad controls");
@@ -118,18 +123,26 @@ void GameControlsPage::UpdateDetailsLabels()
     if (m_scoreEntry)
         m_scoreEntry->SetValue(m_invalidScore ? "Invalid: enter 0-100" :
                                m_score < 0 ? "Unrated" : std::to_string(m_score) + " / 100");
+    if (m_favoriteEntry)
+        m_favoriteEntry->SetValue(m_favorite ? "On" : "Off");
 }
 
 void GameControlsPage::SaveDetails()
 {
     if (m_res && m_res->thumbnails && !m_game.empty())
-        m_res->thumbnails->SetMetadata(m_game, static_cast<ThumbnailLibrary::Tag>(m_tag), m_score);
+        m_res->thumbnails->SetMetadata(m_game, static_cast<ThumbnailLibrary::Tag>(m_tag), m_score, m_favorite);
     UpdateDetailsLabels();
 }
 
 void GameControlsPage::ChangeTag(int delta)
 {
     m_tag = (m_tag + delta + 4) % 4;
+    SaveDetails();
+}
+
+void GameControlsPage::ToggleFavorite()
+{
+    m_favorite = !m_favorite;
     SaveDetails();
 }
 
