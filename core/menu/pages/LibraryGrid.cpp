@@ -10,7 +10,7 @@ namespace
 {
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
-    constexpr float kLabelHeight = 27.0f;   // badges directly above title, with room for next row
+    constexpr float kLabelHeight = 34.0f;   // allow a second badge line on narrower four-column cards
     constexpr float kListRowHeight = 53.0f; // square 46-unit art, title, region and badges
     constexpr float kListThumbWidth = 46.0f;
     constexpr const char *kEllipsis = "\xE2\x80\xA6";
@@ -50,11 +50,14 @@ namespace
     }
 
     // Small readable badges, matching the user's square-cover reference.
-    void DrawMetadata(UiRenderer &ui, const UiMenuResources &r, const ThumbnailLibrary::Game &game,
-                      float x, float y, float maxWidth, float alpha)
+    float DrawMetadata(UiRenderer &ui, const UiMenuResources &r, const ThumbnailLibrary::Game &game,
+                       float x, float y, float maxWidth, float alpha)
     {
         constexpr float kBadgeH = 8.5f;
+        constexpr float kWrapGap = 2.0f;
         const UiFontHandle font = r.captionFont;
+        const float startX = x, fullWidth = maxWidth;
+        bool wrapped = false;
         if (game.score >= 0)
         {
             const std::string rating = std::to_string(game.score);
@@ -69,6 +72,16 @@ namespace
         {
             const std::string category = ThumbnailLibrary::TagLabel(game.tag);
             const float w = ui.GetTextWidth(font, category) + 7.0f;
+            // Four cards per row means long category names may not fit
+            // alongside the score. Wrap the category beneath the score
+            // rather than silently dropping the tag.
+            if (w > maxWidth && game.score >= 0 && w <= fullWidth)
+            {
+                x = startX;
+                y += kBadgeH + kWrapGap;
+                maxWidth = fullWidth;
+                wrapped = true;
+            }
             if (w <= maxWidth)
             {
                 // Keep Official neutral; give the two custom categories
@@ -82,6 +95,7 @@ namespace
                             1.0f, WithAlpha(kMenuTextColor, alpha));
             }
         }
+        return wrapped ? kBadgeH * 2.0f + kWrapGap : kBadgeH;
     }
 
     // A soft amber glow and outline around a card (the selected one).
@@ -412,8 +426,12 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
             const UiFontHandle font = sel ? r.cardBoldFont : r.cardFont;
             // Place the game name close to the badges, avoiding the large
             // blank gap below the cover seen in the first square-card build.
-            DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 2.0f, cardW - 2.0f, alpha);
-            ui.DrawText(font, title, x + 1.0f, TextY(ui, font, y + thumbH + 16.7f), 1.0f, titleColor);
+            const float badgeHeight = DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 2.0f,
+                                                   cardW - 2.0f, alpha);
+            // Keep the title close to the final badge row, even when the
+            // longer Unreleased/Homebrew badges need a second line.
+            ui.DrawText(font, title, x + 1.0f,
+                        TextY(ui, font, y + thumbH + 8.2f + badgeHeight), 1.0f, titleColor);
         }
     }
 
