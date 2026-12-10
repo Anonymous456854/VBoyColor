@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <new>
 #include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -127,9 +128,17 @@ bool ShroomsCore::Load(const std::vector<uint8_t> &rom)
     if (!bytes || bytes > 64u * 1024u * 1024u) return false;
     m->state = static_cast<VB *>(std::calloc(1, bytes));
     if (!m->state) return false;
-    m->rom = rom; // upstream retains the caller's buffer
-    m->ram.assign(kRam, 0);
-    m->frame.assign(static_cast<size_t>(kWidth) * kHeight * 4, 0);
+    try
+    {
+        m->rom = rom; // upstream retains the caller's buffer
+        m->ram.assign(kRam, 0);
+        m->frame.assign(static_cast<size_t>(kWidth) * kHeight * 4, 0);
+    }
+    catch (const std::bad_alloc &)
+    {
+        Unload();
+        return false;
+    }
     if (!m->init(m->state) ||
         m->setRom(m->state, m->rom.data(), static_cast<uint32_t>(m->rom.size())) ||
         m->setRam(m->state, m->ram.data(), static_cast<uint32_t>(m->ram.size())))

@@ -283,9 +283,11 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             nullptr, nullptr, UiIconId::RomList);
     }
 
+#ifdef _WIN32
     list->AddHeader("Emulation (experimental)");
     m_coreEntry = list->AddEntry("Default core", [this](MenuItem *) { ChangeCore(); },
                                  [this](MenuItem *) { ChangeCore(); }, [this](MenuItem *) { ChangeCore(); }, UiIconId::Settings);
+#endif
 
     // Troubleshooting: development builds only (a push's build from GitHub
     // Actions, "dev.N") - releases don't show it. Windows: the app has no
@@ -329,6 +331,7 @@ std::string SettingsPage::Subtitle() const
     if (!m_emulator || m_emulator->RomName().empty())
         return "";
     const std::string &name = m_emulator->RomName();
+    if (m_emulator->UsingShrooms()) return "Shrooms active - Tint / Gradient only";
     return "Colors for " + name.substr(0, name.find(" ("));
 }
 

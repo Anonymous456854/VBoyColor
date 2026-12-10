@@ -1129,7 +1129,7 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         if (i == SidebarResume && enabled)
         {
             // The game it goes back to.
-            const std::string game = WithoutRegion(m_resources.emulator->RomName());
+            const std::string game = (m_resources.emulator->UsingShrooms() ? "[Shrooms] " : "") + WithoutRegion(m_resources.emulator->RomName());
             std::string shown = game;
             while (shown.size() > 1 && ui.GetTextWidth(m_resources.captionFont, shown) > 52.0f)
                 shown.pop_back();

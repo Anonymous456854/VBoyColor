@@ -375,7 +375,12 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
     m_coreLoadError.clear();
     const std::string name = displayName.empty() ? "rom" : displayName;
     // TAS playback requires Beetle's deterministic movie behavior.
+    const bool wasShrooms = UsingShrooms();
+#ifdef _WIN32
     const bool useShrooms = !movie && ResolveCoreChoice(*m_platform, name) == CoreChoice::Shrooms;
+#else
+    const bool useShrooms = false;
+#endif
     if (useShrooms && !ShroomsAvailable())
     {
         m_coreLoadError = "Shrooms core unavailable";
@@ -441,23 +446,34 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
         m_shroomsActive = false;
         m_romBaseName.clear();
     }
-    if (useShrooms || UsingShrooms()) { m_hasFrame = false; g_frameReady = false; }
-    if (m_romLoaded && useShrooms) { m_lastFrameWidth = kSideBySideWidth; m_lastFrameHeight = kSideBySideHeight; }
+    if (useShrooms || wasShrooms)
+    {
+        m_hasFrame = false;
+        g_frameReady = false;
+        g_pendingFrame = nullptr;
+        m_lastFrameWidth = kSideBySideWidth;
+        m_lastFrameHeight = kSideBySideHeight;
+        std::lock_guard<std::mutex> lock(m_displayMutex);
+        std::fill(m_displayRgba.begin(), m_displayRgba.end(), 0);
+        for (size_t i = 3; i < m_displayRgba.size(); i += 4) m_displayRgba[i] = 255;
+        m_displayNew = true;
+    }
     vbgo_tiletrack_reset();
     m_frameAccumulator = 0.0f;
     {
         std::lock_guard<std::mutex> lock(m_workMutex);
         m_pendingRuns = 0;
     }
-    std::fprintf(stderr, "[Emulator] LoadRom(\"%s\"): %zu bytes read, retro_load_game -> %s\n", romPath.c_str(),
-                 info.size, m_romLoaded ? "success" : "FAILED");
+    std::fprintf(stderr, "[Emulator] LoadRom(\"%s\"): %zu bytes read, %s -> %s\n", romPath.c_str(),
+                 info.size, useShrooms ? "Shrooms" : "Beetle VB", m_romLoaded ? "success" : "FAILED");
 
     if (m_romLoaded)
     {
-        m_romBaseName = displayName.empty() ? "rom" : displayName;
+        m_romBaseName = name;
         m_romCrc = TileColorPack::Crc32(romBytes.data(), romBytes.size());
         m_romSize = static_cast<uint32_t>(romBytes.size());
-        m_romBytes = std::move(romBytes); // (kept to bring the game back after a thumbnail - see SetGameAside)
+        if (UsingShrooms()) m_romBytes.clear(); // native adapter already owns ROM bytes
+        else m_romBytes = std::move(romBytes); // retained for Beetle thumbnail suspension
         if (!m_movieSession) // (a movie starts from a fresh battery save, as it was made)
             LoadRam();
         m_ramCheckSeconds = 0.0f;
@@ -511,6 +527,7 @@ bool Emulator::CloseGame()
     if (UsingShrooms()) g_shrooms.Unload();
     else retro_unload_game();
     m_shroomsActive = false;
+    m_coreLoadError.clear();
     m_romLoaded = false;
     m_romBytes.clear();
     vbgo_tiletrack_reset();
@@ -983,7 +1000,7 @@ void Emulator::ColorFrame()
         m_packRenderer.SetPackShown(packShown);
         m_packRenderer.Paint(m_frameBufferRgba.data(), m_rawFrame.data(), kFbWidth, eyeOffset, m_shadeBackground);
     }
-    if (m_tileDebugView)
+    if (m_tileDebugView && !UsingShrooms())
         PaintTileDebugView();
 }
 
@@ -1431,6 +1448,7 @@ std::string Emulator::CaptureTileSheet()
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
     BringGameBack();
+    if (UsingShrooms()) return "";
     const uint16_t *chr = vbgo_tiletrack_chr_ram();
     if (!m_romLoaded || !m_hasFrame || !vbgo_tiletrack_is_enabled() || !chr)
         return "";
@@ -1471,6 +1489,7 @@ std::string Emulator::CaptureTileSheet()
 std::string Emulator::SetCollectingUncolored(bool enabled)
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
+    if (UsingShrooms()) return "Tile collection unavailable on Shrooms";
     if (enabled == m_collecting)
         return m_collecting ? "Collecting uncolored objects" : "Not collecting";
     m_collecting = enabled;
@@ -1915,7 +1934,7 @@ void Emulator::StopThumbnails()
 
 void Emulator::SetGameAside()
 {
-    if (m_gameAside)
+    if (m_gameAside || UsingShrooms())
         return;
     if (m_romLoaded)
     {

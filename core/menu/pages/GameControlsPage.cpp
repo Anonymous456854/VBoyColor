@@ -80,11 +80,13 @@ void GameControlsPage::Rebuild()
                                       [this](MenuItem *) { ToggleFavorite(); }, UiIconId::None);
     UpdateDetailsLabels();
     m_list->AddSpacer(kGroupGap);
+#ifdef _WIN32
     m_list->AddHeader("Emulation (next launch)");
     m_coreEntry = m_list->AddEntry("Core", [this](MenuItem *) { ChangeCore(1); },
         [this](MenuItem *) { ChangeCore(-1); }, [this](MenuItem *) { ChangeCore(1); }, UiIconId::Settings);
     RefreshCoreLabel();
     m_list->AddSpacer(kGroupGap);
+#endif
     m_list->AddHeader("Gamepad controls");
 
     m_list->AddEntry("Button mapping", [this](MenuItem *)
