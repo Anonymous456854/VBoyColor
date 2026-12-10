@@ -80,6 +80,11 @@ void GameControlsPage::Rebuild()
                                       [this](MenuItem *) { ToggleFavorite(); }, UiIconId::None);
     UpdateDetailsLabels();
     m_list->AddSpacer(kGroupGap);
+    m_list->AddHeader("Emulation (next launch)");
+    m_coreEntry = m_list->AddEntry("Core", [this](MenuItem *) { ChangeCore(1); },
+        [this](MenuItem *) { ChangeCore(-1); }, [this](MenuItem *) { ChangeCore(1); }, UiIconId::Settings);
+    RefreshCoreLabel();
+    m_list->AddSpacer(kGroupGap);
     m_list->AddHeader("Gamepad controls");
 
     m_list->AddEntry("Button mapping", [this](MenuItem *)
@@ -121,6 +126,22 @@ void GameControlsPage::Rebuild()
         m_scoreEntry->Select(); // keep the focus on Score after entering it
         m_focusScoreOnReturn = false;
     }
+}
+
+void GameControlsPage::RefreshCoreLabel()
+{
+    if (!m_coreEntry || !m_platform) return;
+    const CoreChoice choice = ReadCoreChoice(*m_platform, m_game);
+    m_coreEntry->SetValue(choice == CoreChoice::Shrooms && (!m_res->emulator || !m_res->emulator->ShroomsAvailable())
+                         ? "Shrooms (DLL missing)" : CoreChoiceLabel(choice));
+}
+
+void GameControlsPage::ChangeCore(int delta)
+{
+    if (!m_platform || m_game.empty()) return;
+    const int next = (static_cast<int>(ReadCoreChoice(*m_platform, m_game)) + delta + 3) % 3;
+    if (WriteCoreChoice(*m_platform, static_cast<CoreChoice>(next), m_game)) RefreshCoreLabel();
+    else if (m_coreEntry) m_coreEntry->SetValue("Save failed");
 }
 
 void GameControlsPage::UpdateDetailsLabels()

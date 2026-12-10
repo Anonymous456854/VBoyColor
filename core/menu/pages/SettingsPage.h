@@ -40,6 +40,9 @@ public:
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;
 
 private:
+    void ChangeCore();
+    void RefreshCoreLabel();
+    std::shared_ptr<MenuList::Entry> m_coreEntry;
     void RequestControllerMode();
     void FinishControllerWarning(bool yes);
     bool m_controllerWarning = false;

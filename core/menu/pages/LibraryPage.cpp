@@ -132,6 +132,7 @@ bool LibraryPage::HasGames() const { return m_library && m_library->AllCount() >
 
 std::string LibraryPage::Subtitle() const
 {
+    if (m_emulator && !m_emulator->CoreLoadError().empty()) return m_emulator->CoreLoadError();
     if (m_recentView || !HasGames())
         return "";
     const size_t count = m_library->Games().size(), all = m_library->AllCount();

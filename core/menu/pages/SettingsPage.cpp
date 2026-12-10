@@ -283,6 +283,10 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             nullptr, nullptr, UiIconId::RomList);
     }
 
+    list->AddHeader("Emulation (experimental)");
+    m_coreEntry = list->AddEntry("Default core", [this](MenuItem *) { ChangeCore(); },
+                                 [this](MenuItem *) { ChangeCore(); }, [this](MenuItem *) { ChangeCore(); }, UiIconId::Settings);
+
     // Troubleshooting: development builds only (a push's build from GitHub
     // Actions, "dev.N") - releases don't show it. Windows: the app has no
     // console - the log, in a window of its own, when asked for.
@@ -516,6 +520,22 @@ void SettingsPage::RequestChangeRomsFolder()
         m_changeRomsFolderEntry->SetText("Folder cleared - restart the app!");
 }
 
+void SettingsPage::RefreshCoreLabel()
+{
+    if (!m_coreEntry || !m_platform) return;
+    const CoreChoice choice = ReadCoreChoice(*m_platform);
+    m_coreEntry->SetValue(choice == CoreChoice::Shrooms && (!m_emulator || !m_emulator->ShroomsAvailable())
+                         ? "Shrooms (DLL missing)" : CoreChoiceLabel(choice));
+}
+
+void SettingsPage::ChangeCore()
+{
+    if (!m_platform) return;
+    const auto next = ReadCoreChoice(*m_platform) == CoreChoice::Shrooms ? CoreChoice::Beetle : CoreChoice::Shrooms;
+    if (WriteCoreChoice(*m_platform, next)) RefreshCoreLabel();
+    else if (m_coreEntry) m_coreEntry->SetValue("Save failed");
+}
+
 void SettingsPage::RequestControllerMode()
 {
     if (m_settings->virtualBoyControllerMode)
@@ -626,6 +646,7 @@ void SettingsPage::RefreshLabels(bool save)
     if (!m_settings)
         return;
 
+    RefreshCoreLabel();
     // The Palette row draws the actual colors via DrawColorPreview instead
     // of a selected-index number (see AddEntry's accessoryDraw above).
     static constexpr const char *kModeNames[kColorModeCount] = {"Tint", "Gradient", "Multicolor", "Auto"};

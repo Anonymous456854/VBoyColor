@@ -85,6 +85,7 @@ namespace
     // told otherwise).
     std::atomic<bool> g_movieCore{false};
     std::atomic<bool> g_audioMuted{false};
+    ShroomsCore g_shrooms;
 
     // Set by Emulator::Initialize to &m_audioOutput - same "necessarily global"
     // reasoning as the rest of this block; RetroAudioSampleBatch forwards the
@@ -243,6 +244,7 @@ void Emulator::Initialize(UiRenderer &ui, Platform &platform)
     retro_set_input_poll(RetroInputPollNoop);
     retro_set_input_state(RetroInputState);
     retro_init();
+    g_shrooms.Initialize();
     m_coreInitialized = true;
 
     // Failure (e.g. no audio device on this machine) isn't fatal - g_audioOutput
@@ -362,15 +364,32 @@ void Emulator::WorkerLoop()
     }
 }
 
+bool Emulator::ShroomsAvailable() const { return g_shrooms.Available(); }
+
 bool Emulator::LoadRom(const std::string &romPath, const std::string &displayName, const std::vector<uint32_t> *movie)
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
     if (!m_coreInitialized)
         return false;
 
+    m_coreLoadError.clear();
+    const std::string name = displayName.empty() ? "rom" : displayName;
+    // TAS playback requires Beetle's deterministic movie behavior.
+    const bool useShrooms = !movie && ResolveCoreChoice(*m_platform, name) == CoreChoice::Shrooms;
+    if (useShrooms && !ShroomsAvailable())
+    {
+        m_coreLoadError = "Shrooms core unavailable";
+        LogLine("[Emulator] Shrooms DLL missing or incompatible; not falling back silently");
+        return false;
+    }
     std::vector<uint8_t> romBytes = m_platform->ReadRomFile(romPath);
     if (romBytes.empty())
         return false;
+    if (useShrooms && !ShroomsCore::ValidRom(romBytes.size()))
+    {
+        m_coreLoadError = "Shrooms: unsupported ROM size";
+        return false;
+    }
     BringGameBack(); // (a thumbnail's game in the core: the outgoing game first, to save it)
 
     if (m_romLoaded)
@@ -386,7 +405,9 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
         // Must flush the outgoing ROM's SRAM before unloading - the core's
         // SRAM pointer isn't valid once the game is unloaded.
         SaveRam();
-        retro_unload_game();
+        if (m_ramWrite.valid()) m_ramWrite.wait();
+        if (UsingShrooms()) g_shrooms.Unload();
+        else retro_unload_game();
         m_romLoaded = false;
     }
     StopMovie();
@@ -404,7 +425,24 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
     info.data = romBytes.data();
     info.size = romBytes.size();
 
-    m_romLoaded = retro_load_game(&info);
+    // Keep the current Beetle thumbnail job suspended while Shrooms is active.
+    m_shroomsActive = useShrooms;
+    if (useShrooms)
+    {
+        m_thumbAllowed = false;
+        if (m_recorder.Active()) LogLine("[Emulator] %s", ToggleRecordingLocked().c_str());
+        m_collecting = false;
+        m_romLoaded = g_shrooms.Load(romBytes);
+    }
+    else m_romLoaded = retro_load_game(&info);
+    if (!m_romLoaded)
+    {
+        m_coreLoadError = useShrooms ? "Shrooms failed to load ROM" : "Beetle failed to load ROM";
+        m_shroomsActive = false;
+        m_romBaseName.clear();
+    }
+    if (useShrooms || UsingShrooms()) { m_hasFrame = false; g_frameReady = false; }
+    if (m_romLoaded && useShrooms) { m_lastFrameWidth = kSideBySideWidth; m_lastFrameHeight = kSideBySideHeight; }
     vbgo_tiletrack_reset();
     m_frameAccumulator = 0.0f;
     {
@@ -428,7 +466,7 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
                 ReloadColorPack().c_str());
     }
     // RetroAchievements: this game's (none for a movie's run, nor without a game).
-    m_achievements.GameLoaded(m_romLoaded ? m_romBytes : std::vector<uint8_t>(), m_movieSession);
+    m_achievements.GameLoaded(m_romLoaded && !UsingShrooms() ? m_romBytes : std::vector<uint8_t>(), m_movieSession);
 
     return m_romLoaded;
 }
@@ -445,8 +483,8 @@ bool Emulator::ResetGame()
     g_joypadBitmask = 0;
     m_frameAccumulator = 0.0f;
     g_frameReady = false;
-    retro_reset();
-    m_achievements.GameReset();
+    if (UsingShrooms()) g_shrooms.Reset();
+    else { retro_reset(); m_achievements.GameReset(); }
     return true;
 }
 
@@ -470,7 +508,9 @@ bool Emulator::CloseGame()
     StopMovie();
     m_movieSession = false;
     g_movieCore = false;
-    retro_unload_game();
+    if (UsingShrooms()) g_shrooms.Unload();
+    else retro_unload_game();
+    m_shroomsActive = false;
     m_romLoaded = false;
     m_romBytes.clear();
     vbgo_tiletrack_reset();
@@ -702,10 +742,18 @@ void Emulator::RunCoreFrames(int runs)
                 StopMovie();
             }
         }
-        retro_run();
+        if (UsingShrooms())
+        {
+            if (g_shrooms.Run(g_joypadBitmask.load(std::memory_order_relaxed)))
+            {
+                RetroVideoRefresh(g_shrooms.Frame(), kSideBySideWidth, kSideBySideHeight, kFbWidth * 4);
+                RetroAudioSampleBatch(g_shrooms.Audio(), g_shrooms.AudioFrames());
+            }
+        }
+        else retro_run();
         // RetroAchievements: this frame's memory against the achievements (a
         // movie's run plays without them - see Achievements::GameLoaded).
-        m_achievements.DoFrame();
+        if (!UsingShrooms()) m_achievements.DoFrame();
         // Recording: every emulated frame, not just the last one an app
         // frame shows.
         if (m_recorder.Active() && g_frameReady && i + 1 < runs)
@@ -728,7 +776,7 @@ void Emulator::PresentFrame()
     m_hasFrame = true;
     if (m_collecting && vbgo_tiletrack_is_enabled() && vbgo_tiletrack_records(0, m_records.data(), nullptr, false))
         m_collector.AddFrame(m_records.data(), m_rawFrame.data(), kFbWidth, m_colorPack, CapturePalette());
-    if (m_shadePaletteIndex >= 0 && m_shadeColorizer.IsGradient())
+    if (!UsingShrooms() && m_shadePaletteIndex >= 0 && m_shadeColorizer.IsGradient())
         m_shadeColorizer.Observe(m_rawFrame.data(), std::min<uint32_t>(m_lastFrameWidth, kFbWidth),
                                  std::min<uint32_t>(m_lastFrameHeight, kFbHeight), static_cast<size_t>(kFbWidth) * 4);
     ColorFrame();
@@ -792,6 +840,7 @@ std::string Emulator::ToggleRecordingLocked()
     }
     if (!m_romLoaded || !m_platform)
         return "Recording: no game running";
+    if (UsingShrooms()) return "Recording not supported by experimental core";
     std::string folder;
     for (int n = 1; n < 1000 && folder.empty(); ++n)
     {
@@ -887,7 +936,7 @@ void Emulator::SetShadePalette(int paletteIndex)
         // (a gradient: relative to the color pack's reference brightness if
         // there's one, else the brightest the game has shown)
         ConfigureColorizer(m_shadeColorizer, paletteIndex, m_colorPack.Empty() ? -1 : m_colorPack.ReferenceLevel());
-        if (m_shadeColorizer.IsGradient() && m_hasFrame)
+        if (!UsingShrooms() && m_shadeColorizer.IsGradient() && m_hasFrame)
             m_shadeColorizer.Observe(m_rawFrame.data(), std::min<uint32_t>(m_lastFrameWidth, kFbWidth),
                                      std::min<uint32_t>(m_lastFrameHeight, kFbHeight), static_cast<size_t>(kFbWidth) * 4);
         m_shadeBackground = m_shadeColorizer.Palette()[0];
@@ -911,7 +960,7 @@ void Emulator::ColorFrame()
     {
         const uint8_t *src = &m_rawFrame[y * stride];
         uint8_t *dst = &m_frameBufferRgba[y * stride];
-        if (m_shadePaletteIndex >= 0)
+        if (!UsingShrooms() && m_shadePaletteIndex >= 0)
             m_shadeColorizer.Colorize(src, dst, width);
         else
             // Force alpha to opaque while copying - see m_frameBufferRgba's
@@ -928,7 +977,7 @@ void Emulator::ColorFrame()
     }
     // The color pack's colors (unless F8 hid them) and/or the Auto mode's.
     const bool packShown = m_colorPackEnabled && m_packRenderer.HasPack();
-    if (m_shadePaletteIndex >= 0 && (packShown || m_packRenderer.AutoColorsOn()) && vbgo_tiletrack_is_enabled())
+    if (!UsingShrooms() && m_shadePaletteIndex >= 0 && (packShown || m_packRenderer.AutoColorsOn()) && vbgo_tiletrack_is_enabled())
     {
         const uint32_t eyeOffset[2] = {0, m_lastFrameWidth - VBGO_TT_WIDTH};
         m_packRenderer.SetPackShown(packShown);
@@ -1003,7 +1052,7 @@ void Emulator::SetTileTracking(bool enabled)
 void Emulator::UpdateTileTracking()
 {
     const bool colors = m_shadePaletteIndex >= 0 && (!m_colorPack.Empty() || m_packRenderer.AutoColorsOn());
-    const bool on = colors || m_trackingWanted || m_tileDebugView || m_collecting;
+    const bool on = !UsingShrooms() && (colors || m_trackingWanted || m_tileDebugView || m_collecting);
     if (on != vbgo_tiletrack_is_enabled())
         vbgo_tiletrack_set_enabled(on);
 }
@@ -1024,6 +1073,13 @@ std::string Emulator::ReloadColorPack()
     m_colorPack.Clear();
     if (!m_romLoaded)
         return "No ROM loaded";
+    if (UsingShrooms())
+    {
+        m_packRenderer.SetPack(&m_colorPack);
+        UpdateTileTracking();
+        UpdateFillTracking();
+        return "Shrooms: tile color packs unavailable";
+    }
 
     const std::string folder = "colorpacks/" + m_romBaseName;
     const std::vector<std::string> files = m_platform->ListRomsSubfolder(folder);
@@ -1603,7 +1659,7 @@ bool Emulator::SaveState(int uiSlot)
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
     BringGameBack();
-    if (!m_romLoaded)
+    if (!m_romLoaded || UsingShrooms())
         return false;
 
     const size_t size = retro_serialize_size();
@@ -1661,7 +1717,7 @@ bool Emulator::LoadState(int uiSlot)
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
     BringGameBack();
-    if (!m_romLoaded)
+    if (!m_romLoaded || UsingShrooms())
         return false;
 
     std::vector<uint8_t> data = m_platform->ReadRomsFile(StateFileName(uiSlot, "state"), true);
@@ -1684,11 +1740,12 @@ bool Emulator::LoadState(int uiSlot)
 
 bool Emulator::SaveStateExists(int uiSlot) const
 {
-    return m_platform->RomsFileExists(StateFileName(uiSlot, "state"), true);
+    return !UsingShrooms() && m_platform->RomsFileExists(StateFileName(uiSlot, "state"), true);
 }
 
 bool Emulator::LoadStatePreview(int uiSlot, std::vector<uint8_t> &outRgba) const
 {
+    if (UsingShrooms()) return false;
     constexpr size_t kGraySize = static_cast<size_t>(kPreviewWidth) * kPreviewHeight;
 
     // The screen as it was, colors and all (saves from VBoy Color) - in the
@@ -1731,6 +1788,11 @@ bool Emulator::LoadStatePreview(int uiSlot, std::vector<uint8_t> &outRgba) const
     return true;
 }
 
+std::string Emulator::RamFileName() const
+{
+    return m_romBaseName + (UsingShrooms() ? ".shrooms.srm" : ".srm");
+}
+
 void Emulator::SaveRam(bool background)
 {
     // (aside: saved when it was set aside - the core holds another game now;
@@ -1738,8 +1800,8 @@ void Emulator::SaveRam(bool background)
     if (!m_romLoaded || m_gameAside || m_movieSession)
         return;
 
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    const auto *data = static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    const size_t size = UsingShrooms() ? g_shrooms.RamSize() : retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    const auto *data = UsingShrooms() ? g_shrooms.Ram() : static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
     if (size == 0 || !data)
         return; // this ROM has no battery-backed SRAM
 
@@ -1751,10 +1813,10 @@ void Emulator::SaveRam(bool background)
     }
     std::vector<uint8_t> bytes(data, data + size);
     if (background)
-        m_ramWrite = std::async(std::launch::async, [platform = m_platform, name = m_romBaseName + ".srm", bytes]()
+        m_ramWrite = std::async(std::launch::async, [platform = m_platform, name = RamFileName(), bytes]()
                                 { platform->WriteRomsFile(name, false, bytes.data(), bytes.size()); });
     else
-        m_platform->WriteRomsFile(m_romBaseName + ".srm", false, bytes.data(), bytes.size());
+        m_platform->WriteRomsFile(RamFileName(), false, bytes.data(), bytes.size());
     m_savedRam = std::move(bytes);
 }
 
@@ -1762,8 +1824,8 @@ void Emulator::FlushRamIfChanged(bool background)
 {
     if (!m_romLoaded || m_gameAside || m_movieSession)
         return;
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    const auto *data = static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    const size_t size = UsingShrooms() ? g_shrooms.RamSize() : retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    const auto *data = UsingShrooms() ? g_shrooms.Ram() : static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
     if (size == 0 || !data)
         return;
     if (m_savedRam.size() == size && std::memcmp(m_savedRam.data(), data, size) == 0)
@@ -1782,12 +1844,12 @@ void Emulator::LoadRam()
     if (!m_romLoaded)
         return;
 
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    void *data = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    const size_t size = UsingShrooms() ? g_shrooms.RamSize() : retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    void *data = UsingShrooms() ? g_shrooms.Ram() : retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
     if (size == 0 || !data)
         return;
 
-    const std::vector<uint8_t> bytes = m_platform->ReadRomsFile(m_romBaseName + ".srm", false);
+    const std::vector<uint8_t> bytes = m_platform->ReadRomsFile(RamFileName(), false);
     // Ignore rather than feed the core a stale/mismatched-size buffer.
     if (bytes.size() != size)
     {
@@ -1804,6 +1866,7 @@ void Emulator::LoadRam()
 
 void Emulator::SetThumbnailsAllowed(bool allowed)
 {
+    allowed = allowed && !UsingShrooms();
     if (m_thumbAllowed.exchange(allowed) != allowed && allowed)
         m_workCv.notify_one();
 }
@@ -1812,7 +1875,7 @@ bool Emulator::WantsThumbnailInput()
 {
     // (not while a movie's game is loaded: setting it aside and back would
     // reload it with the everyday core settings)
-    if (!m_coreInitialized || !m_thumbAllowed.load() || m_movieSession)
+    if (!m_coreInitialized || !m_thumbAllowed.load() || m_movieSession || UsingShrooms())
         return false;
     std::lock_guard<std::mutex> lock(m_workMutex);
     return !m_thumbHasInput;
@@ -1919,6 +1982,7 @@ void Emulator::FinishThumbnail(std::vector<uint8_t> rgb)
 
 void Emulator::ThumbnailStep()
 {
+    if (UsingShrooms()) return;
     {
         std::lock_guard<std::mutex> lock(m_workMutex);
         if (!m_thumbHasInput || !m_thumbAllowed.load())
@@ -2114,6 +2178,7 @@ void Emulator::Shutdown()
         SaveRam();
     if (m_ramWrite.valid())
         m_ramWrite.wait(); // (a save still being written)
+    if (UsingShrooms()) { g_shrooms.Unload(); m_shroomsActive = false; }
     g_audioOutput = nullptr;
     m_audioOutput.Shutdown();
 }

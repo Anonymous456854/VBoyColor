@@ -2,6 +2,7 @@
 
 #include "achievements/Achievements.h"
 #include "emu/AudioOutput.h"
+#include "emu/ShroomsCore.h"
 #include "emu/ColorPackRenderer.h"
 #include "emu/FrameRecorder.h"
 #include "emu/ShadeColorizer.h"
@@ -117,6 +118,9 @@ public:
     // takes over when it ends (or a state is loaded, or the game reset).
     bool LoadRom(const std::string &romPath, const std::string &displayName = "",
                  const std::vector<uint32_t> *movie = nullptr);
+    bool UsingShrooms() const { return m_shroomsActive.load(); }
+    bool ShroomsAvailable() const;
+    const std::string &CoreLoadError() const { return m_coreLoadError; }
     // The loaded game is playing a movie (or played one: its save stays
     // apart until another game loads). frame/total: where the run is.
     bool InMovie() const { return m_movieSession; }
@@ -448,6 +452,7 @@ private:
     // background: written on a thread of its own (a write through Android's
     // folder access takes 50-150 ms - a hitch on the render thread); a save
     // still being written then waits for the next check.
+    std::string RamFileName() const;
     void SaveRam(bool background = false);
     std::future<void> m_ramWrite;
     void LoadRam();
@@ -484,6 +489,8 @@ private:
     UiImageHandle m_ledTexture;
     bool m_ledReady = false;
     bool m_coreInitialized = false;
+    std::atomic<bool> m_shroomsActive{false};
+    std::string m_coreLoadError;
     bool m_romLoaded = false;
     uint64_t m_screenVersion = 0; // see ScreenVersion
 

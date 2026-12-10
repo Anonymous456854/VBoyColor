@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(VBoyColorLocalShrooms C)
+# Build only a locally supplied upstream checkout; no download, vendoring,
+# packaging or redistribution of the third-party implementation.
+set(SHROOMS_SOURCE_DIR "" CACHE PATH "Local shrooms-vb-core checkout")
+if(NOT WIN32 OR NOT EXISTS "${SHROOMS_SOURCE_DIR}/core/vb.c")
+    message(FATAL_ERROR "Use Windows and provide SHROOMS_SOURCE_DIR pointing at the upstream checkout")
+endif()
+add_library(shrooms-vb-core SHARED "${SHROOMS_SOURCE_DIR}/core/vb.c")
+target_include_directories(shrooms-vb-core PRIVATE "${SHROOMS_SOURCE_DIR}/core")
+target_compile_definitions(shrooms-vb-core PRIVATE VB_LITTLE_ENDIAN VB_SIGNED_PROPAGATE VB_DIV_GENERIC _CRT_SECURE_NO_WARNINGS)
+set_target_properties(shrooms-vb-core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON C_STANDARD 99 C_STANDARD_REQUIRED OFF)
+if(NOT MSVC)
+    target_compile_options(shrooms-vb-core PRIVATE -fno-strict-aliasing)
+endif()

@@ -290,6 +290,7 @@ add_library(vbgo_app STATIC
     core/menu/pages/FolderPage.cpp
     core/menu/pages/GameControlsPage.cpp
     core/emu/Emulator.cpp
+    core/emu/ShroomsCore.cpp
     core/emu/ShadeColorizer.cpp
     core/emu/TileColorPack.cpp
     core/emu/ColorPackRenderer.cpp

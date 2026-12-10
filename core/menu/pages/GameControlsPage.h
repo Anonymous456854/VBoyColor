@@ -31,6 +31,9 @@ public:
 
 private:
     void Rebuild();
+    void ChangeCore(int delta);
+    void RefreshCoreLabel();
+    std::shared_ptr<MenuList::Entry> m_coreEntry;
     void ChangeTag(int delta);
     void ToggleFavorite();
     void OpenScoreEditor();

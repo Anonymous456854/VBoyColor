@@ -82,6 +82,7 @@ std::string SaveStatesPage::Subtitle() const
 {
     if (!m_emulator)
         return "";
+    if (m_emulator->UsingShrooms()) return "Shrooms: states unavailable";
     const std::string &name = m_emulator->RomName();
     return name.substr(0, name.find(" (")); // (without its region)
 }
@@ -111,6 +112,10 @@ void SaveStatesPage::RefreshSavePreview()
     if (!m_emulator || !m_preview)
         return;
 
+    const bool states = !m_emulator->UsingShrooms();
+    if (m_saveEntry) m_saveEntry->Visible = states;
+    if (m_loadEntry) m_loadEntry->Visible = states;
+    if (m_saveSlotEntry) m_saveSlotEntry->Visible = states;
     std::vector<uint8_t> rgba;
     if (m_emulator->LoadStatePreview(m_saveSlot, rgba))
         m_preview->SetImage(rgba);
