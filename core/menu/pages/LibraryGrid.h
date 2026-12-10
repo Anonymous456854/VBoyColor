@@ -9,6 +9,10 @@
 
 class ThumbnailLibrary;
 
+// Shared, pixel-aligned RGB indicator for the filter and game badges.
+void DrawColorPackDots(UiRenderer &ui, float x, float y, float w, float h,
+                       float diameter, float pitch, float alpha);
+
 // The library's games as cards - each game's thumbnail (see
 // ThumbnailLibrary) with its name and region under it, four to a row - or
 // as a list (listView): a small thumbnail beside each name. Moves with the

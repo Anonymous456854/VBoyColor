@@ -358,13 +358,9 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
         ui.DrawText(font, kFilterAll, kFilterX + (kHalf - tw) / 2.0f + ox,
                     kChipY + kChipH / 2.0f - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font) + oy, 1.0f,
                     WithAlpha(packs ? kMenuDimTextColor : kMenuSelectionColor, a));
-        // (three dots, red green blue, as on the cards)
-        constexpr float kDot = 3.4f, kStep = 4.6f;
-        const XrColor4f dots[3] = {{0.95f, 0.3f, 0.3f, 1.0f}, {0.35f, 0.8f, 0.45f, 1.0f}, {0.35f, 0.55f, 1.0f, 1.0f}};
-        const float dx = kFilterX + kHalf + (kHalf - (kStep * 2.0f + kDot)) / 2.0f;
-        for (int i = 0; i < 3; ++i)
-            ui.DrawQuadRounded(dx + i * kStep + ox, kChipY + (kChipH - kDot) / 2.0f + oy, kDot, kDot,
-                               WithAlpha(dots[i], a * (packs ? 1.0f : 0.55f)), kDot / 2.0f);
+        // Share the pixel-aligned indicator with the cards.
+        DrawColorPackDots(ui, kFilterX + kHalf + ox, kChipY + oy, kHalf, kChipH,
+                          3.4f, 4.6f, a * (packs ? 1.0f : 0.55f));
     }
     // Filtered down to nothing.
     if (m_library && m_library->IsOnlyPacks() && m_library->Games().empty())

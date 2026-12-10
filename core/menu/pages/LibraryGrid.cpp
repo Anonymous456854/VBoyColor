@@ -6,6 +6,24 @@
 #include <algorithm>
 #include <cmath>
 
+void DrawColorPackDots(UiRenderer &ui, float x, float y, float w, float h,
+                       float diameter, float pitch, float alpha)
+{
+    // Snap the group once so all three dots have equal pixel diameters,
+    // spacing, and vertical centers at every menu scale.
+    const float s = ui.GetPixelScale();
+    const float dot = std::max(1.0f, std::round(diameter * s));
+    const float step = std::max(dot + 1.0f, std::round(pitch * s));
+    const float left = std::round((x + w * 0.5f) * s - (dot + step * 2.0f) * 0.5f);
+    const float top = std::round((y + h * 0.5f) * s - dot * 0.5f);
+    const XrColor4f colors[3] = {{0.95f, 0.3f, 0.3f, alpha},
+                                {0.35f, 0.8f, 0.45f, alpha},
+                                {0.35f, 0.55f, 1.0f, alpha}};
+    for (int i = 0; i < 3; ++i)
+        ui.DrawQuadRounded((left + i * step) / s, top / s, dot / s, dot / s,
+                           colors[i], dot / (2.0f * s));
+}
+
 namespace
 {
     // A small, Library-only reduction gives four-column titles more room,
@@ -13,7 +31,7 @@ namespace
     constexpr float kCardTitleScale = 0.94f;
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
-    constexpr float kLabelHeight = 34.0f;   // allow a second badge line on narrower four-column cards
+    constexpr float kLabelHeight = 34.0f;   // preserve the existing row pitch and navigation
     constexpr float kListRowHeight = 53.0f; // square 46-unit art, title, region and badges
     constexpr float kListThumbWidth = 46.0f;
     constexpr const char *kEllipsis = "\xE2\x80\xA6";
@@ -29,15 +47,14 @@ namespace
         return centerY - (ui.GetFontPHeight(font) / 2.0f + ui.GetFontPStart(font)) * scale;
     }
 
-    // The "has a color pack" badge: three dots on a dark pill.
-    void DrawPackBadge(UiRenderer &ui, float right, float top, float alpha)
+    // Restore the original List view size; square art uses a middle ground.
+    constexpr float kPackW = 18.5f, kPackH = 8.0f, kPackCardScale = 0.75f;
+    void DrawPackBadge(UiRenderer &ui, float right, float top, float scale, float alpha)
     {
-        constexpr float kW = 9.25f, kH = 4.0f, kDot = 1.9f;
-        ui.DrawQuadRounded(right - kW, top, kW, kH, WithAlpha({0.07f, 0.075f, 0.105f, 0.85f}, alpha), kH / 2.0f);
-        const XrColor4f dots[3] = {{0.95f, 0.3f, 0.3f, 1.0f}, {0.35f, 0.8f, 0.45f, 1.0f}, {0.35f, 0.55f, 1.0f, 1.0f}};
-        for (int i = 0; i < 3; ++i)
-            ui.DrawQuadRounded(right - kW + 1.675f + i * 2.6f, top + (kH - kDot) / 2.0f, kDot, kDot,
-                               WithAlpha(dots[i], alpha), kDot / 2.0f);
+        const float w = kPackW * scale, h = kPackH * scale;
+        const float x = right - w;
+        ui.DrawQuadRounded(x, top, w, h, WithAlpha({0.07f, 0.075f, 0.105f, 0.85f}, alpha), h / 2.0f);
+        DrawColorPackDots(ui, x, top, w, h, 3.8f * scale, 5.2f * scale, alpha);
     }
 
     // Linear red (0) -> yellow (50) -> green (100) ratings.
@@ -54,87 +71,61 @@ namespace
 
     // A compact, gold pixel star, independent of font glyph availability.
     // Fixed geometry: no textures or allocations, and no per-frame font work.
-    constexpr float kStarSize = 7.0f, kStarGap = 1.5f;
-    void DrawFavoriteStar(UiRenderer &ui, float x, float y, float alpha)
+    void DrawFavoriteStar(UiRenderer &ui, float x, float y, float size, float alpha)
     {
         struct Span { int row, start, width; };
         static constexpr Span spans[] = {{0,4,1},{1,4,1},{2,3,3},{3,0,9},{4,1,7},
                                         {5,2,5},{6,2,5},{7,1,3},{7,5,3},{8,1,1},{8,7,1}};
-        constexpr float pixel = kStarSize / 9.0f;
+        const float pixel = size / 9.0f;
         const XrColor4f gold = WithAlpha({1.0f, 0.82f, 0.18f, 1.0f}, alpha);
         for (const auto &span : spans)
             ui.DrawQuad(x + span.start * pixel, y + span.row * pixel, span.width * pixel, pixel, gold);
     }
 
-    // Small readable badges, matching the user's square-cover reference.
+    // Fit the entire row before drawing; preserve List view sizing.
     float DrawMetadata(UiRenderer &ui, const UiMenuResources &r, const ThumbnailLibrary::Game &game,
-                       float x, float y, float maxWidth, float alpha)
+                       float x, float y, float maxWidth, float alpha, bool compact)
     {
-        constexpr float kBadgeH = 8.5f;
-        constexpr float kWrapGap = 2.0f;
+        const float badgeH = compact ? 8.0f : 8.5f;
+        const float pad = compact ? 2.0f : 3.5f;
+        const float gap = compact ? 1.5f : 3.0f;
+        const float starSize = compact ? 6.5f : 7.0f;
         const UiFontHandle font = r.captionFont;
-        const float startX = x, fullWidth = maxWidth;
-        bool wrapped = false;
-        const float starSpace = game.favorite ? kStarGap + kStarSize : 0.0f;
-        if (game.score >= 0)
+        const bool hasScore = game.score >= 0, hasTag = game.tag != ThumbnailLibrary::Tag::None;
+        const std::string rating = hasScore ? std::to_string(game.score) : std::string();
+        const std::string category = hasTag ? ThumbnailLibrary::TagLabel(game.tag) : "";
+        const float ratingWidth = hasScore ? ui.GetTextWidth(font, rating) : 0.0f;
+        const float tagWidth = hasTag ? ui.GetTextWidth(font, category) : 0.0f;
+        const int badges = static_cast<int>(hasScore) + static_cast<int>(hasTag);
+        const int items = badges + static_cast<int>(game.favorite);
+        const float fixed = badges * 2.0f * pad + std::max(0, items - 1) * gap +
+                            (game.favorite ? starSize : 0.0f);
+        const float textWidth = ratingWidth + tagWidth;
+        const float maxScale = compact ? 0.96f : 1.0f;
+        const float scale = textWidth > 0.0f
+                                ? std::min(maxScale, std::max(0.0f, maxWidth - fixed) / textWidth)
+                                : maxScale;
+        auto drawBadge = [&](const std::string &label, float textW, XrColor4f fill, XrColor4f ink)
         {
-            const std::string rating = std::to_string(game.score);
-            const float w = ui.GetTextWidth(font, rating) + 7.0f;
-            ui.DrawQuadRounded(x, y, w, kBadgeH, WithAlpha(ScoreColor(game.score), alpha), 2.2f);
-            ui.DrawText(font, rating, x + 3.5f, TextY(ui, font, y + kBadgeH / 2.0f), 1.0f,
-                        WithAlpha({0.05f, 0.06f, 0.08f, 1.0f}, alpha));
-            x += w + 3.0f;
-            maxWidth -= w + 3.0f;
-        }
-        if (game.tag != ThumbnailLibrary::Tag::None)
+            const float width = textW * scale + pad * 2.0f;
+            ui.DrawQuadRounded(x, y, width, badgeH, WithAlpha(fill, alpha), 2.2f);
+            ui.DrawText(font, label, x + pad, TextY(ui, font, y + badgeH / 2.0f, scale),
+                        scale, WithAlpha(ink, alpha));
+            x += width + gap;
+        };
+        if (hasScore)
+            drawBadge(rating, ratingWidth, ScoreColor(game.score), {0.05f, 0.06f, 0.08f, 1.0f});
+        if (hasTag)
         {
-            const std::string category = ThumbnailLibrary::TagLabel(game.tag);
-            const float textWidth = ui.GetTextWidth(font, category);
-            const float pad = game.favorite && textWidth + 7.0f + starSpace > fullWidth
-                                  ? std::max(1.0f, (fullWidth - textWidth - starSpace) / 2.0f) : 3.5f;
-            const float w = textWidth + pad * 2.0f;
-            // Four cards per row means long category names may not fit
-            // alongside the score. Wrap the category beneath the score
-            // rather than silently dropping the tag.
-            if (w + starSpace > maxWidth && game.score >= 0 && w + starSpace <= fullWidth)
-            {
-                x = startX;
-                y += kBadgeH + kWrapGap;
-                maxWidth = fullWidth;
-                wrapped = true;
-            }
-            if (w <= maxWidth)
-            {
-                // Keep Official neutral; give the two custom categories
-                // distinct, easily scanned colors under the square covers.
-                const XrColor4f badgeColor =
-                    game.tag == ThumbnailLibrary::Tag::Unreleased ? XrColor4f{0.83f, 0.42f, 0.12f, 1.0f} :
-                    game.tag == ThumbnailLibrary::Tag::Homebrew   ? XrColor4f{0.78f, 0.19f, 0.22f, 1.0f} :
-                                                                    XrColor4f{0.27f, 0.29f, 0.34f, 1.0f};
-                ui.DrawQuadRounded(x, y, w, kBadgeH, WithAlpha(badgeColor, alpha), 2.2f);
-                ui.DrawText(font, category, x + pad, TextY(ui, font, y + kBadgeH / 2.0f),
-                            1.0f, WithAlpha(kMenuTextColor, alpha));
-                x += w;
-                maxWidth -= w;
-            }
+            const XrColor4f badgeColor =
+                game.tag == ThumbnailLibrary::Tag::Unreleased ? XrColor4f{0.83f, 0.42f, 0.12f, 1.0f} :
+                game.tag == ThumbnailLibrary::Tag::Homebrew   ? XrColor4f{0.78f, 0.19f, 0.22f, 1.0f} :
+                                                                XrColor4f{0.27f, 0.29f, 0.34f, 1.0f};
+            drawBadge(category, tagWidth, badgeColor, kMenuTextColor);
         }
         if (game.favorite)
-        {
-            // Prefer the same row after the category (or rating). Wrap only
-            // when necessary, never into the adjacent game's card.
-            const float gap = x > startX && game.tag != ThumbnailLibrary::Tag::None ? kStarGap : 0.0f;
-            if (gap + kStarSize > maxWidth && !wrapped)
-            {
-                x = startX;
-                y += kBadgeH + kWrapGap;
-                maxWidth = fullWidth;
-                wrapped = true;
-            }
-            const float left = std::min(x + gap, startX + fullWidth - kStarSize);
-            if (fullWidth >= kStarSize)
-                DrawFavoriteStar(ui, left, y + (kBadgeH - kStarSize) / 2.0f, alpha);
-        }
-        return wrapped ? kBadgeH * 2.0f + kWrapGap : kBadgeH;
+            DrawFavoriteStar(ui, x, y + (badgeH - starSize) / 2.0f, starSize, alpha);
+        return badgeH;
     }
 
     // A soft amber glow and outline around a card (the selected one).
@@ -446,7 +437,7 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
                               alpha * (game.failed ? 0.3f : 0.6f * pulse));
         }
         if (game.hasPack && !m_listView)
-            DrawPackBadge(ui, tx + tw - 3.5f, ty + 3.5f, alpha);
+            DrawPackBadge(ui, tx + tw - 3.5f, ty + 3.5f, kPackCardScale, alpha);
 
         // Name and region.
         const XrColor4f titleColor = WithAlpha(sel ? kMenuSelectionColor : kMenuTextColor, alpha);
@@ -457,9 +448,9 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
             const float lx = tx + tw + 8.0f;
             ui.DrawText(font, title, lx, TextY(ui, font, y + 11.0f), 1.0f, titleColor);
             ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 23.0f), 1.0f, dim);
-            DrawMetadata(ui, r, game, lx, y + 34.0f, cardW - kListThumbWidth - 17.0f, alpha);
+            DrawMetadata(ui, r, game, lx, y + 34.0f, cardW - kListThumbWidth - 17.0f, alpha, false);
             if (game.hasPack)
-                DrawPackBadge(ui, x + cardW - 8.0f, y + (kListRowHeight - 4.0f) / 2.0f, alpha);
+                DrawPackBadge(ui, x + cardW - 8.0f, y + (kListRowHeight - kPackH) / 2.0f, 1.0f, alpha);
         }
         else
         {
@@ -467,9 +458,8 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
             // Place the game name close to the badges, avoiding the large
             // blank gap below the cover seen in the first square-card build.
             const float badgeHeight = DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 2.0f,
-                                                   cardW - 2.0f, alpha);
-            // Keep the title close to the final badge row, even when the
-            // longer Unreleased/Homebrew badges need a second line.
+                                                   cardW - 2.0f, alpha, true);
+            // Keep all card titles at the same height beneath their badges.
             ui.DrawText(font, title, x + 1.0f,
                         TextY(ui, font, y + thumbH + 8.2f + badgeHeight, kCardTitleScale), kCardTitleScale, titleColor);
         }
