@@ -10,7 +10,7 @@
 class ThumbnailLibrary;
 
 // The library's games as cards - each game's thumbnail (see
-// ThumbnailLibrary) with its name and region under it, three to a row - or
+// ThumbnailLibrary) with its name and region under it, four to a row - or
 // as a list (listView): a small thumbnail beside each name. Moves with the
 // D-pad/sticks (Left at the first column: on to the sidebar), A plays, and
 // the pointer (mouse / Quest laser) hovers, clicks and scrolls.
@@ -44,7 +44,7 @@ public:
     bool HandlePointer(const MenuPointer &pointer) override;
 
 private:
-    int Columns() const { return m_listView ? 1 : 3; }
+    int Columns() const { return m_listView ? 1 : 4; }
     float RowHeight() const;
     float CardWidth() const;
     float ThumbHeight() const;
