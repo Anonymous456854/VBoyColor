@@ -136,10 +136,29 @@ std::vector<MenuHint> LibraryPage::Hints() const
     if (!m_grid)
         return {{UiIconId::ButtonA, "Select"}, {UiIconId::ButtonB, back}};
     const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
+
+    // Footer labels describe what pressing the button will do NEXT, like
+    // the original "List view" and "Recent first" hints. The top chip
+    // separately displays the currently selected sort mode.
+    const char *viewAction = m_grid->IsListView() ? "Card view" : "List view";
+    const char *sortAction = "Recent first";
+    if (m_library)
+    {
+        switch (m_library->GetSortMode())
+        {
+        case ThumbnailLibrary::SortMode::Az:         sortAction = "Recent first"; break;
+        case ThumbnailLibrary::SortMode::Recent:     sortAction = "Official"; break;
+        case ThumbnailLibrary::SortMode::Official:   sortAction = "Unreleased"; break;
+        case ThumbnailLibrary::SortMode::Unreleased: sortAction = "Homebrew"; break;
+        case ThumbnailLibrary::SortMode::Homebrew:   sortAction = "High to low score"; break;
+        case ThumbnailLibrary::SortMode::Score:      sortAction = "A\xE2\x80\x93Z"; break;
+        default: break;
+        }
+    }
     return {{UiIconId::ButtonA, "Play"},
             {UiIconId::ButtonB, back},
-            {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, "View"},
-            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, "Sort"},
+            {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, viewAction},
+            {vbMode ? UiIconId::MapTriggerLeft : UiIconId::ButtonX, sortAction},
             {UiIconId::MapSelect, "Edit", vbMode ? "SEL" : "L3"}};
 }
 
