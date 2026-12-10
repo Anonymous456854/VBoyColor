@@ -50,6 +50,8 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
     m_platform = resources.platform;
     ui.EnsureGlyphsForText(resources.cardFont, kMakingText);
     ui.EnsureGlyphsForText(resources.cardFont, kDownloadingText);
+    if (m_recentView)
+        ui.EnsureGlyphsForText(resources.bodyFont, "No recently played games yet");
 
     if (HasGames())
     {
@@ -68,6 +70,10 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             // visit from gameplay. The grid already retains ROM selection
             // and its scroll offset.
             m_returningFromGameDetails = true;
+            // The same details page is used by both Library and Recently
+            // played; Back must return to whichever page opened it.
+            gameControlsPage->libraryPage = this;
+            gameControlsPage->sidebarItem = sidebarItem;
             gameControlsPage->Open(games[game].rom.name, games[game].title);
             Navigate(gameControlsPage, 1);
         };
@@ -121,8 +127,10 @@ std::string LibraryPage::Subtitle() const
     if (!HasGames())
         return "";
     const size_t count = m_library->Games().size(), all = m_library->AllCount();
-    std::string text = m_library->IsOnlyPacks() ? std::to_string(count) + " of " + std::to_string(all) + " games"
-                                                : std::to_string(all) + (all == 1 ? " game" : " games");
+    std::string text = m_recentView
+                           ? std::to_string(count) + (count == 1 ? " game played" : " games played")
+                           : m_library->IsOnlyPacks() ? std::to_string(count) + " of " + std::to_string(all) + " games"
+                                                       : std::to_string(all) + (all == 1 ? " game" : " games");
     if (m_library->Making())
         text += kMakingText;
     else if (m_library->Downloading())
@@ -136,6 +144,11 @@ std::vector<MenuHint> LibraryPage::Hints() const
     if (!m_grid)
         return {{UiIconId::ButtonA, "Select"}, {UiIconId::ButtonB, back}};
     const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
+    if (m_recentView)
+        return {{UiIconId::ButtonA, "Play"},
+                {UiIconId::ButtonB, back},
+                {vbMode ? UiIconId::MapTriggerRight : UiIconId::ButtonY, m_grid->IsListView() ? "Card view" : "List view"},
+                {UiIconId::MapSelect, "Edit", vbMode ? "SEL" : "L3"}};
 
     // Footer labels describe what pressing the button will do NEXT, like
     // the original "List view" and "Recent first" hints. The top chip
@@ -146,7 +159,7 @@ std::vector<MenuHint> LibraryPage::Hints() const
     {
         switch (m_library->GetSortMode())
         {
-        case ThumbnailLibrary::SortMode::Az:         sortAction = "Recent first"; break;
+        case ThumbnailLibrary::SortMode::Az:         sortAction = "Official"; break;
         case ThumbnailLibrary::SortMode::Recent:     sortAction = "Official"; break;
         case ThumbnailLibrary::SortMode::Official:   sortAction = "Unreleased"; break;
         case ThumbnailLibrary::SortMode::Unreleased: sortAction = "Homebrew"; break;
@@ -164,6 +177,8 @@ std::vector<MenuHint> LibraryPage::Hints() const
 
 void LibraryPage::OnShow()
 {
+    if (m_library)
+        m_library->SetRecentView(m_recentView);
     if (m_grid)
         m_grid->RefreshLabels(); // Preserve ROM selection even if scores changed sort order.
 
@@ -239,7 +254,7 @@ void LibraryPage::ToggleView()
 
 void LibraryPage::ToggleFilter()
 {
-    if (!m_grid || !m_library)
+    if (m_recentView || !m_grid || !m_library)
         return;
     m_library->SetOnlyPacks(!m_library->IsOnlyPacks()); // (the grid keeps its selection if it's still shown)
     m_grid->RefreshLabels();
@@ -250,7 +265,7 @@ void LibraryPage::ToggleFilter()
     }
 }
 
-bool LibraryPage::ShowsArChip() const { return m_grid && m_settings && m_resources && m_resources->passthroughSupported; }
+bool LibraryPage::ShowsArChip() const { return !m_recentView && m_grid && m_settings && m_resources && m_resources->passthroughSupported; }
 
 void LibraryPage::ToggleAr()
 {
@@ -262,16 +277,25 @@ void LibraryPage::ToggleAr()
 
 void LibraryPage::ToggleSort()
 {
-    if (!m_grid || !m_library)
+    if (m_recentView || !m_grid || !m_library)
         return;
     // (the selection stays on the same game)
     const auto &games = m_library->Games();
     const std::string selected = m_grid->SelectedGame() < static_cast<int>(games.size())
                                      ? games[m_grid->SelectedGame()].rom.name
                                      : std::string();
-    const int next = (static_cast<int>(m_library->GetSortMode()) + 1) %
-                     static_cast<int>(ThumbnailLibrary::SortMode::Count);
-    m_library->SetSortMode(static_cast<ThumbnailLibrary::SortMode>(next));
+    // "Recently played" is a dedicated sidebar tab, not a Library sort.
+    const auto current = m_library->GetSortMode();
+    const auto next = current == ThumbnailLibrary::SortMode::Az
+                          ? ThumbnailLibrary::SortMode::Official
+                          : current == ThumbnailLibrary::SortMode::Official
+                          ? ThumbnailLibrary::SortMode::Unreleased
+                          : current == ThumbnailLibrary::SortMode::Unreleased
+                          ? ThumbnailLibrary::SortMode::Homebrew
+                          : current == ThumbnailLibrary::SortMode::Homebrew
+                          ? ThumbnailLibrary::SortMode::Score
+                          : ThumbnailLibrary::SortMode::Az;
+    m_library->SetSortMode(next);
     m_grid->RefreshLabels();
     m_grid->SetSelectedGame(std::max(0, m_library->IndexOf(selected)), true);
     if (m_settings)
@@ -290,6 +314,8 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
         return;
     const float ox = transitionDirX * moveProgress * moveDist, oy = transitionDirY * moveProgress * moveDist;
     const float a = fadeProgress;
+    if (!m_recentView)
+    {
     // AR: the room around the screen (passthrough) - a headset icon whose
     // lenses light up, and "AR".
     if (ShowsArChip())
@@ -354,6 +380,15 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
                     kChipY + kChipH / 2.0f - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font) + oy, 1.0f,
                     WithAlpha(kMenuTextColor, a));
     }
+    } // Library-only AR/filter/sort chips
+    if (m_recentView && m_library && m_library->Games().empty())
+    {
+        const char *message = "No recently played games yet";
+        const UiFontHandle font = m_resources->bodyFont;
+        ui.DrawText(font, message, kContentX,
+                    kContentTop + kContentHeight / 2.0f - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font),
+                    1.0f, WithAlpha(kMenuDimTextColor, a));
+    }
     ui.DrawQuadRounded(kChipX + ox, kChipY + oy, kChipW, kChipH, WithAlpha(kMenuCardColor, a), kChipH / 2.0f);
     const bool list = m_grid->IsListView();
     constexpr float kHalf = kChipW / 2.0f, kIcon = 8.0f;
@@ -371,13 +406,13 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
 
 void LibraryPage::HandlePointer(const MenuPointer &pointer)
 {
-    if (ShowsArChip() && pointer.clicked && pointer.x >= kArX && pointer.x <= kArX + kArW && pointer.y >= kChipY &&
+    if (!m_recentView && ShowsArChip() && pointer.clicked && pointer.x >= kArX && pointer.x <= kArX + kArW && pointer.y >= kChipY &&
         pointer.y <= kChipY + kChipH)
     {
         ToggleAr();
         return;
     }
-    if (m_grid && pointer.clicked && pointer.x >= kFilterX && pointer.x <= kFilterX + kFilterW && pointer.y >= kChipY &&
+    if (!m_recentView && m_grid && pointer.clicked && pointer.x >= kFilterX && pointer.x <= kFilterX + kFilterW && pointer.y >= kChipY &&
         pointer.y <= kChipY + kChipH)
     {
         const bool wantPacks = pointer.x >= kFilterX + kFilterW / 2.0f;
@@ -385,7 +420,7 @@ void LibraryPage::HandlePointer(const MenuPointer &pointer)
             ToggleFilter();
         return;
     }
-    if (m_grid && pointer.clicked && pointer.x >= kSortX && pointer.x <= kSortX + kSortW && pointer.y >= kChipY &&
+    if (!m_recentView && m_grid && pointer.clicked && pointer.x >= kSortX && pointer.x <= kSortX + kSortW && pointer.y >= kChipY &&
         pointer.y <= kChipY + kChipH)
     {
         ToggleSort();

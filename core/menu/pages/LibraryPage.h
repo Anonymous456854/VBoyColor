@@ -23,13 +23,15 @@ class GameControlsPage;
 class LibraryPage : public MenuPage
 {
 public:
+    explicit LibraryPage(bool recentView = false) : m_recentView(recentView) {}
+
     // Where holding a game's card goes (its own controls).
     GameControlsPage *gameControlsPage = nullptr;
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     void OnShow() override;
     void ResetSelection() override {}
-    std::string Title() const override { return "Library"; }
+    std::string Title() const override { return m_recentView ? "Recently played" : "Library"; }
     std::string Subtitle() const override;
     std::vector<MenuHint> Hints() const override;
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;
@@ -39,6 +41,7 @@ public:
     void PressExtra() override; // VB Select / Quest left stick click / footer Edit
 
 private:
+    const bool m_recentView = false; // separate sidebar view, shared art/history
     void Play(int game);
     void ToggleView();
     void ToggleSort();
