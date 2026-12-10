@@ -241,4 +241,5 @@ private:
     // Latest state from SetGamepadMenuButtonPressed - OR'd with
     // XrInput::IsMenuButtonPressed() each frame in RenderFrame.
     bool m_gamepadMenuButtonPressed{false};
+    bool m_blockMenuChord{false};
 };

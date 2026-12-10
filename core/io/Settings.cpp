@@ -61,6 +61,8 @@ namespace
             return offsetof(AppSettings, virtualBoyControllerMode);
         case 29:
             return offsetof(AppSettings, librarySortMode);
+        case 30:
+            return offsetof(AppSettings, virtualBoyModeWarningAccepted);
         default:
             return 0;
         }
@@ -132,7 +134,12 @@ bool AppSettings::LoadBytes(const std::vector<uint8_t> &bytes)
             migrated.screenLook = static_cast<int>(ScreenLook::Led);
         // Upgrade the old two-choice A-Z/Recent setting without resetting
         // any existing bindings, color modes, or Quest-controller options.
-        migrated.librarySortMode = migrated.librarySortRecent ? 1 : 0;
+        if (version < 30)
+            migrated.librarySortMode = migrated.librarySortRecent ? 1 : 0;
+        // Preserve existing explicit mode selections. Before v29 the fork
+        // used the GPA behavior unconditionally; retain that for upgrades.
+        if (version < 29)
+            migrated.virtualBoyControllerMode = true;
         *this = migrated;
         return true;
     }

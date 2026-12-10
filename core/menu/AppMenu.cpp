@@ -866,10 +866,15 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
             m_pointer.navY = m_pointer.y;
         }
     }
+    const bool wasOpen = m_open;
     HandlePointer(deltaSeconds);
 
-    const bool wasOpen = m_open;
-    if (m_sidebarFocus)
+    if (!m_open)
+    {
+        // A pointer action may have resumed gameplay. Do not update the old
+        // menu again with the same input, but still apply suppression below.
+    }
+    else if (m_sidebarFocus)
         m_sidebarMenu.Update(buttonStates, lastButtonStates, deltaSeconds);
     else if (m_transitionState <= 0.0f && m_currentPage)
     {

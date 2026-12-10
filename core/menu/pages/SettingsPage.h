@@ -30,11 +30,21 @@ public:
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     void OnShow() override;
+    void SetFocused(bool focused) override;
+    bool DismissOverlay() override;
+    std::vector<MenuHint> Hints() const override;
+    void Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, float moveProgress, float moveDist, float fadeProgress) override;
+    void HandlePointer(const MenuPointer &pointer) override;
     std::string Title() const override { return "Settings"; }
     std::string Subtitle() const override;
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;
 
 private:
+    void RequestControllerMode();
+    void FinishControllerWarning(bool yes);
+    bool m_controllerWarning = false;
+    bool m_warningYes = false;
+    bool m_warningPointerConsumed = false;
     static constexpr float kColorStep = 0.05f; // matches FrontendGo's COLOR_STEP_SIZE
 
     // The Color Mode row's choices - which kind of palette the Color

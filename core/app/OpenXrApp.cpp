@@ -967,6 +967,14 @@ void OpenXrApp::RenderFrame()
     // gamepad isn't an OpenXR device, so it's fed in separately.
     m_buttonStates[ButtonMapper::DeviceGamepad] = m_gamepadButtonState;
 
+    // Consume the physical Select+Start chord until BOTH keys are released.
+    // Otherwise the opening frame also triggers Library's Select/Edit action.
+    constexpr uint32_t chord = ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Back] |
+                               ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Enter];
+    if (m_gamepadMenuButtonPressed && (m_gamepadButtonState & chord) == chord)
+        m_blockMenuChord = true;
+    if (m_blockMenuChord && (m_gamepadButtonState & chord) == 0)
+        m_blockMenuChord = false;
     const bool menuButtonPressed =
         ((!m_settings.virtualBoyControllerMode || m_settings.vrHandControllersEnabled) && m_input.IsMenuButtonPressed()) ||
         m_gamepadMenuButtonPressed;
@@ -986,6 +994,11 @@ void OpenXrApp::RenderFrame()
         m_mappedMenuWasDown = mappedMenu;
     }
 
+    if (m_blockMenuChord)
+    {
+        m_buttonStates[ButtonMapper::DeviceGamepad] &= ~chord;
+        m_lastButtonStates[ButtonMapper::DeviceGamepad] &= ~chord;
+    }
     UpdateMenuPointer(frameState.predictedDisplayTime);
     m_appMenu.Update(m_buttonStates, m_lastButtonStates, deltaSeconds);
     // Switching this setting off inside Update() must also stop any hand

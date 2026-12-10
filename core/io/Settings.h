@@ -117,7 +117,7 @@ struct AppSettings
     // defaults in place) on a mismatch rather than attempting migration,
     // except from version 11, whose layout is an exact prefix of this one
     // (12 only appended selectedShadePalette) - see Settings.cpp.
-    static constexpr int kVersion = 30;
+    static constexpr int kVersion = 31;
 
     // Move Screen / Follow Head. Only OpenXrApp's quad-layer pose consumes
     // these - meaningless on the flat pc2d debug build.
@@ -231,13 +231,16 @@ struct AppSettings
     bool vrHandControllersEnabled = true;
 
     // Version 29 (appended): separate the physical GPA Virtual Boy pad
-    // from original Quest / standard controller bindings. ON preserves
-    // existing behavior, OFF restores defaults without overwriting mappings.
-    bool virtualBoyControllerMode = true;
+    // from original Quest / standard controller bindings. New installs use
+    // standard mode until the user explicitly accepts the GPA warning.
+    bool virtualBoyControllerMode = false;
 
     // Version 30: six library sort modes; old librarySortRecent is retained
     // in its old position to preserve existing saved settings.
     int32_t librarySortMode = 0;
+
+    // Version 31: set only when the first-use warning is accepted with Yes.
+    bool virtualBoyModeWarningAccepted = false;
 
     // What the screen should be drawn with (Emulator::DrawScreen's tint/
     // patternIndex) - neutral while a shade palette is active, since its
