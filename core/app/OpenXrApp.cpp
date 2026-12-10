@@ -977,7 +977,7 @@ void OpenXrApp::RenderFrame()
         m_blockMenuChord = false;
     const bool menuButtonPressed =
         ((!m_settings.virtualBoyControllerMode || m_settings.vrHandControllersEnabled) && m_input.IsMenuButtonPressed()) ||
-        m_gamepadMenuButtonPressed;
+        m_gamepadMenuButtonPressed || m_blockMenuChord;
     if (menuButtonPressed && !m_lastMenuButtonPressed)
         m_appMenu.ToggleOpen();
     m_lastMenuButtonPressed = menuButtonPressed;

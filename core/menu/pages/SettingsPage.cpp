@@ -569,6 +569,7 @@ void SettingsPage::HandlePointer(const MenuPointer &pointer)
     if (!m_controllerWarning)
     {
         MenuPage::HandlePointer(pointer);
+        if (m_controllerWarning && pointer.clicked) m_warningPointerConsumed = true;
         return;
     }
     if (pointer.y >= kWarningButtonY && pointer.y < kWarningButtonY + 17.0f)

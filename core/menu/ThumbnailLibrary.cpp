@@ -274,6 +274,9 @@ void ThumbnailLibrary::LoadMetadata()
     m_metadataDirty = false;
     m_metadata.clear();
     const auto bytes = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
+    // An existing file we could not read is not a blank metadata table.
+    m_metadataReadFailed = bytes.empty() && m_platform->RomsFileExists("BoxArt/metadata.tsv", false);
+    if (m_metadataReadFailed) std::fprintf(stderr, "[Library] Metadata file is empty or unreadable; refusing to overwrite it.\n");
     const std::string content(bytes.begin(), bytes.end());
     for (size_t begin = 0; begin < content.size();)
     {
@@ -306,6 +309,11 @@ void ThumbnailLibrary::LoadMetadata()
 
 bool ThumbnailLibrary::SaveMetadata()
 {
+    if (m_metadataReadFailed)
+    {
+        m_metadataDirty = true;
+        return false;
+    }
     std::vector<std::string> names;
     for (const auto &item : m_metadata) names.push_back(item.first);
     std::sort(names.begin(), names.end());

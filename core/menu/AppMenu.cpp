@@ -874,14 +874,11 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
     const bool wasOpen = m_open;
     HandlePointer(deltaSeconds);
 
-    if (!m_open)
-    {
-        // A pointer action may have resumed gameplay. Do not update the old
-        // menu again with the same input, but still apply suppression below.
-    }
-    else if (m_sidebarFocus)
+    // A pointer action may have resumed gameplay. Do not update the old
+    // menu again with the same input, but still apply suppression below.
+    if (m_open && m_sidebarFocus)
         m_sidebarMenu.Update(buttonStates, lastButtonStates, deltaSeconds);
-    else if (m_transitionState <= 0.0f && m_currentPage)
+    else if (m_open && m_transitionState <= 0.0f && m_currentPage)
     {
         m_currentPage->Update(buttonStates, lastButtonStates, deltaSeconds);
         if (m_sidebarFocus) // (it moved to the sidebar meanwhile)

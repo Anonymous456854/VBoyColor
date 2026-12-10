@@ -142,6 +142,7 @@ private:
     bool SaveMetadata();
     void LoadRecent();
     bool m_metadataDirty = false;
+    bool m_metadataReadFailed = false;
     // Starts checking the next game waiting (see m_check): whether it has a
     // pack, and what its title screen would be made from.
     void CheckNext();
