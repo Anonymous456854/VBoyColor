@@ -165,7 +165,7 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             if (!m_settings->virtualBoyControllerMode)
                 m_settings->vrHandControllersEnabled = true;
             m_settings->Save(*m_platform);
-        }, nullptr, nullptr, UiIconId::Mapping);
+        }, nullptr, nullptr, kIconVirtualBoyController);
         mode->toggle = [this]() { return m_settings && m_settings->virtualBoyControllerMode; };
     }
     // (a flat window or phone has no screen to place)
@@ -305,7 +305,7 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
                                       {
                                           if (supportPage)
                                               Navigate(supportPage, 1);
-                                      }, nullptr, nullptr, UiIconId::None);
+                                      }, nullptr, nullptr, kIconSupportCup);
         support->opensPage = true;
     }
 

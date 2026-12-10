@@ -69,17 +69,11 @@ namespace
         return {0.94f - 0.60f * t, 0.84f, 0.21f + 0.14f * t, 1.0f};
     }
 
-    // A compact, gold pixel star, independent of font glyph availability.
-    // Fixed geometry: no textures or allocations, and no per-frame font work.
-    void DrawFavoriteStar(UiRenderer &ui, float x, float y, float size, float alpha)
+    // Smooth star in the normal amber UI style, at the existing size.
+    void DrawFavoriteStar(UiRenderer &ui, const UiMenuResources &r, float x, float y, float size, float alpha)
     {
-        struct Span { int row, start, width; };
-        static constexpr Span spans[] = {{0,4,1},{1,4,1},{2,3,3},{3,0,9},{4,1,7},
-                                        {5,2,5},{6,2,5},{7,1,3},{7,5,3},{8,1,1},{8,7,1}};
-        const float pixel = size / 9.0f;
-        const XrColor4f gold = WithAlpha({1.0f, 0.82f, 0.18f, 1.0f}, alpha);
-        for (const auto &span : spans)
-            ui.DrawQuad(x + span.start * pixel, y + span.row * pixel, span.width * pixel, pixel, gold);
+        if (r.icons)
+            r.icons->Draw(ui, kIconFavoriteStar, x, y, size, alpha, kMenuSelectionColor);
     }
 
     // Fit the entire row before drawing; preserve List view sizing.
@@ -124,7 +118,7 @@ namespace
             drawBadge(category, tagWidth, badgeColor, kMenuTextColor);
         }
         if (game.favorite)
-            DrawFavoriteStar(ui, x, y + (badgeH - starSize) / 2.0f, starSize, alpha);
+            DrawFavoriteStar(ui, r, x, y + (badgeH - starSize) / 2.0f, starSize, alpha);
         return badgeH;
     }
 
