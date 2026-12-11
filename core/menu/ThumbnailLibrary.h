@@ -146,7 +146,6 @@ private:
     void LoadRecent();
     bool m_metadataDirty = false;
     bool m_metadataReadFailed = false;
-    bool m_metadataMigrationPending = false;
     void ApplyMetadataIdentity(Game &game, const std::string &id);
     // Starts checking the next game waiting (see m_check): whether it has a
     // pack, and what its title screen would be made from.

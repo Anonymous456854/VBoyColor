@@ -332,7 +332,6 @@ void ThumbnailLibrary::LoadRecent()
 void ThumbnailLibrary::LoadMetadata()
 {
     m_metadataDirty = false;
-    m_metadataMigrationPending = false;
     m_metadata.clear();
     const auto bytes = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
     // An existing file we could not read is not a blank metadata table.
@@ -351,11 +350,17 @@ void ThumbnailLibrary::LoadMetadata()
         const size_t b = a == std::string::npos ? a : row.find('\t', a + 1);
         if (a == std::string::npos || b == std::string::npos || a == 0) continue;
         const std::string name = row.substr(0, a), label = row.substr(a + 1, b - a - 1);
+        // Only content identities are supported. Never overwrite an old or
+        // otherwise unrecognized file; conversion is deliberately external.
+        if (name.compare(0, 3, "id:") != 0)
+        {
+            m_metadataReadFailed = true;
+            continue;
+        }
         Metadata meta;
         if (label == "Official") meta.tag = Tag::Official;
         else if (label == "Unreleased") meta.tag = Tag::Unreleased;
         else if (label == "Homebrew") meta.tag = Tag::Homebrew;
-        // The fourth column is optional so legacy three-column files still load.
         // Isolate the score so a blank rating on a favorite remains unrated.
         const size_t c = row.find('\t', b + 1);
         const std::string scoreText = row.substr(b + 1, c == std::string::npos ? c : c - b - 1);
@@ -378,14 +383,11 @@ bool ThumbnailLibrary::SaveMetadata()
     std::vector<std::string> names;
     for (const auto &item : m_metadata) names.push_back(item.first);
     std::sort(names.begin(), names.end());
-    // Keep unmatched legacy filename rows until their ROM is available.
-    std::string text = "# VBoy Color portable library metadata v3: id:CRC32-size (or unmigrated filename), tag, score (0..100 or blank), favorite\n";
+    std::string text = "# VBoy Color portable library metadata v3: id:CRC32-size, tag, score (0..100 or blank), favorite\n";
     for (const std::string &name : names)
     {
         const Metadata &m = m_metadata.at(name);
-        // An empty identity row is intentional: clearing metadata must not
-        // let a remaining legacy alias restore an old rating later.
-        if (m.tag == Tag::None && m.score < 0 && !m.favorite && name.compare(0,3,"id:") != 0) continue;
+        if (m.tag == Tag::None && m.score < 0 && !m.favorite) continue;
         const char *tag = m.tag == Tag::None ? "" : TagLabel(m.tag);
         text += name + "\t" + tag + "\t";
         if (m.score >= 0) text += std::to_string(m.score);
@@ -393,20 +395,6 @@ bool ThumbnailLibrary::SaveMetadata()
         if (m.favorite) text += "favorite";
         text += "\n";
     }
-    // Preserve the original v1/v2 file before replacing it for the first
-    // time. Do not overwrite a pre-existing migration backup.
-    if (!m_platform->RomsFileExists("BoxArt/metadata-before-id.tsv", false))
-    {
-        const auto old = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
-        const std::string oldText(old.begin(), old.end());
-        if (!old.empty() && oldText.find("metadata v3:") == std::string::npos &&
-            !m_platform->WriteRomsFile("BoxArt/metadata-before-id.tsv", false, old.data(), old.size()))
-        {
-            m_metadataDirty = true;
-            return false;
-        }
-    }
-    m_metadataMigrationPending = false;
     m_metadataDirty = !m_platform->WriteRomsFile("BoxArt/metadata.tsv", false, text.data(), text.size());
     if (m_metadataDirty) std::fprintf(stderr, "[Library] Could not save BoxArt/metadata.tsv; changes remain in memory.\n");
     return !m_metadataDirty;
@@ -416,15 +404,6 @@ void ThumbnailLibrary::ApplyMetadataIdentity(Game &game, const std::string &id)
 {
     game.identityChecked = true;
     game.metadataId = id;
-    const auto legacy = m_metadata.find(game.rom.name);
-    if (legacy != m_metadata.end())
-    {
-        const Metadata old = legacy->second;
-        m_metadata.erase(legacy);
-        // An already-migrated identity wins over a stale filename alias.
-        m_metadata.emplace(id, old);
-        m_metadataMigrationPending = true;
-    }
     Metadata meta;
     if (const auto found = m_metadata.find(id); found != m_metadata.end()) meta = found->second;
     for (Game &entry : m_games)
@@ -446,10 +425,7 @@ void ThumbnailLibrary::EnsureMetadataIdentity(const std::string &name)
     // the one-at-a-time background scan reaches it. Never on each frame.
     const auto rom = m_platform->ReadRomFile(game->rom.fullPath);
     if (!rom.empty())
-    {
         ApplyMetadataIdentity(*game, RomIdentity(TileColorPack::Crc32(rom.data(), rom.size()), rom.size()));
-        if (m_metadataMigrationPending) SaveMetadata();
-    }
 }
 
 void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite)
@@ -457,13 +433,13 @@ void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, 
     if (name.empty()) return;
     EnsureMetadataIdentity(name);
     Game *game = Find(name);
-    if (!game) return;
-    const std::string key = game->metadataId.empty() ? name : game->metadataId;
+    if (!game || game->metadataId.empty()) return; // do not create filename-based metadata
+    const std::string key = game->metadataId;
     score = std::clamp(score, -1, 100);
     m_metadata[key] = {tag, score, favorite};
     // Identical ROM dumps deliberately share metadata, regardless of name.
     for (Game &entry : m_games)
-        if (entry.rom.name == name || (!game->metadataId.empty() && entry.metadataId == key))
+        if (entry.metadataId == key)
         {
             entry.tag = tag;
             entry.score = score;
@@ -638,7 +614,7 @@ int ThumbnailLibrary::IndexOf(const std::string &name) const
 
 bool ThumbnailLibrary::PrepareFolderChange()
 {
-    if ((m_metadataDirty || m_metadataMigrationPending) && !SaveMetadata()) return false;
+    if (m_metadataDirty && !SaveMetadata()) return false;
     // Wait only during an explicit folder change, before paths are changed.
     // Never block the render loop on an in-flight archive during normal use.
     if (m_saving.valid() && !m_saving.get()) m_archiveDirty = true;
@@ -653,7 +629,6 @@ bool ThumbnailLibrary::PrepareFolderChange()
         }
     }
     if (m_check.valid()) FinishCheck(m_check.get());
-    if (m_metadataMigrationPending && !SaveMetadata()) return false;
     if (m_card.valid()) FinishCard();
     // Resume queued work if the folder chooser is cancelled or fails.
     if (m_toMake) Recheck(m_toMake->name);
@@ -728,12 +703,6 @@ void ThumbnailLibrary::Rescan()
         game.rom = rom;
         game.order = static_cast<int>(m_games.size());
         SplitName(rom.name, game.title, game.details);
-        if (const auto meta = m_metadata.find(rom.name); meta != m_metadata.end())
-        {
-            game.tag = meta->second.tag;
-            game.score = meta->second.score;
-            game.favorite = meta->second.favorite;
-        }
         for (const char *extension : {".png", ".jpg", ".jpeg"})
         {
             const std::string file = "BoxArt/" + rom.name + extension;
@@ -1131,11 +1100,6 @@ void ThumbnailLibrary::Update(bool allowed)
         CheckPackNext();
         if (!m_check.valid() && !m_toMake && m_making.empty() && !m_checkQueue.empty())
             CheckNext();
-    }
-    if (m_metadataMigrationPending && m_packQueue.empty() && (!m_check.valid() || !m_checkIsPack))
-    {
-        m_metadataMigrationPending = false; // do not hammer a failed write
-        SaveMetadata();
     }
     if (m_resort) // (a game's pack turned up or went: the shown games changed)
         Sort();
