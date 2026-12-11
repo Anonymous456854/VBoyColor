@@ -368,6 +368,7 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_recentPage.gameControlsPage = &m_gameControlsPage;
     m_hotkeysPage.settingsPage = &m_settingsPage;
     m_libraryPage.gameControlsPage = &m_gameControlsPage;
+    m_libraryPage.searchInputPage = &m_textInputPage;
     m_gameControlsPage.libraryPage = &m_libraryPage;
     m_gameControlsPage.buttonMapPage = &m_emulatorButtonMapPage;
     m_gameControlsPage.scoreInputPage = &m_textInputPage;

@@ -1,5 +1,6 @@
 #include "menu/pages/LibraryPage.h"
 #include "menu/pages/GameControlsPage.h"
+#include "menu/pages/TextInputPage.h"
 #include "emu/Emulator.h"
 #include "io/Platform.h"
 #include "io/Settings.h"
@@ -35,9 +36,13 @@ namespace
     constexpr SortMode kSortModes[] = {SortMode::Az, SortMode::Official, SortMode::Unreleased, SortMode::Homebrew, SortMode::Score};
     constexpr const char *kSortNames[] = {kSortAz, "Official", "Unreleased", "Homebrew", "High to low score"};
     constexpr int kSortCount = 5;
+    constexpr int kPickerCount = kSortCount + 2;
+    constexpr float kSearchW = 16.0f;
+    constexpr const char *kSearchLabel = "Search games...";
+    constexpr const char *kClearSearch = "Clear search";
     constexpr float kPopupX = kContentX + 119.0f, kPopupW = 96.0f, kPopupRow = 15.0f;
     constexpr float kPopupBottom = kContentBottom - 2.0f;
-    constexpr float kPopupY = kPopupBottom - kPopupRow * kSortCount - 8.0f;
+    constexpr float kPopupY = kPopupBottom - kPopupRow * kPickerCount - 8.0f;
     constexpr const char *kMakingText = " \xC2\xB7 making thumbnails\xE2\x80\xA6";
     constexpr const char *kDownloadingText = " \xC2\xB7 loading covers\xE2\x80\xA6";
 
@@ -95,7 +100,9 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         ui.EnsureGlyphsForText(resources.cardFont,
                               std::string(kSortAz) + kSortRecent + "OfficialUnreleasedHomebrewScore" + kFilterAll + kArLabel);
         ui.EnsureGlyphsForText(resources.cardBoldFont, std::string(kSortAz) + "OfficialUnreleasedHomebrewHigh to low score");
-        ui.EnsureGlyphsForText(resources.bodyFont, std::string(kNoPacks) + kLookingForPacks);
+        ui.EnsureGlyphsForText(resources.bodyFont, std::string(kNoPacks) + kLookingForPacks + "No matching games");
+        for (auto font : {resources.cardFont,resources.cardBoldFont})
+            ui.EnsureGlyphsForText(font, std::string(kSearchLabel)+kClearSearch);
     }
     else
     {
@@ -135,12 +142,13 @@ std::string LibraryPage::Subtitle() const
     if (m_recentView || !HasGames())
         return "";
     const size_t count = m_library->Games().size(), all = m_library->AllCount();
+    if (!m_library->Search().empty()) return std::to_string(count)+" found";
+    // VR's extra AR chip leaves less room for status text.
+    if (ShowsArChip()) return std::to_string(count)+" games";
     std::string text = m_library->IsOnlyPacks() ? std::to_string(count) + " of " + std::to_string(all) + " games"
                                                        : std::to_string(all) + (all == 1 ? " game" : " games");
-    if (m_library->Making())
-        text += kMakingText;
-    else if (m_library->Downloading())
-        text += kDownloadingText;
+    // Keep the header clear of the search and filter chips. The grid
+    // continues displaying its existing loading placeholders.
     return text;
 }
 
@@ -239,9 +247,9 @@ void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float
         else if (any(EmuButton_A))
             ApplySort(m_sortCursor);
         else if (any(EmuButton_Up) || fresh(DeviceGamepad, EmuButton_LeftStickUp))
-            m_sortCursor = (m_sortCursor + kSortCount - 1) % kSortCount;
+            m_sortCursor = (m_sortCursor + kPickerCount - 1) % kPickerCount;
         else if (any(EmuButton_Down) || fresh(DeviceGamepad, EmuButton_LeftStickDown))
-            m_sortCursor = (m_sortCursor + 1) % kSortCount;
+            m_sortCursor = (m_sortCursor + 1) % kPickerCount;
         if (m_grid) m_grid->RefreshLabels();
         return;
     }
@@ -338,6 +346,8 @@ void LibraryPage::ToggleSort()
 void LibraryPage::ApplySort(int index)
 {
     DismissOverlay();
+    if (index == kSortCount) { OpenSearch(); return; }
+    if (index == kSortCount+1) { ApplySearch(""); return; }
     if (!m_library || !m_grid || index < 0 || index >= kSortCount ||
         m_library->GetSortMode() == kSortModes[index])
         return;
@@ -352,6 +362,25 @@ void LibraryPage::ApplySort(int index)
     }
 }
 
+void LibraryPage::OpenSearch()
+{
+    if (m_recentView || !m_library || !searchInputPage) return;
+    searchInputPage->back=this;
+    searchInputPage->sidebarItem=sidebarItem;
+    searchInputPage->Open("Search games",m_library->Search(),false,[this](const std::string &query){ ApplySearch(query); });
+    Navigate(searchInputPage,1);
+}
+
+void LibraryPage::ApplySearch(const std::string &query)
+{
+    if (m_recentView || !m_library || !m_grid) return;
+    m_library->SetSearch(query);
+    m_grid->RefreshLabels(true);
+    m_grid->SetSelectedGame(0,true);
+    // On returning from the keyboard, don't jump to the running game.
+    m_returningFromGameDetails=true;
+}
+
 void LibraryPage::DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha)
 {
     if (!m_sortOpen || !m_resources || !m_library) return;
@@ -360,7 +389,7 @@ void LibraryPage::DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha)
                        WithAlpha(kMenuLineColor, alpha), 6.0f);
     ui.DrawQuadRounded(x, y, kPopupW, kPopupBottom - kPopupY,
                        WithAlpha(kMenuSidebarColor, alpha), 5.0f);
-    for (int i = 0; i < kSortCount; ++i)
+    for (int i = 0; i < kPickerCount; ++i)
     {
         const float ry = y + 4.0f + i * kPopupRow;
         const bool selected = i == m_sortCursor;
@@ -370,9 +399,10 @@ void LibraryPage::DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha)
         const auto font = selected ? m_resources->cardBoldFont : m_resources->cardFont;
         const auto ink = WithAlpha(selected ? kMenuSelectionColor : kMenuTextColor, alpha);
         const float center = ry + kPopupRow / 2.0f;
-        ui.DrawText(font, kSortNames[i], x + 8.0f,
+        const char *label=i<kSortCount ? kSortNames[i] : i==kSortCount ? kSearchLabel : kClearSearch;
+        ui.DrawText(font, label, x + 8.0f,
                     center - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font), 1.0f, ink);
-        if (kSortModes[i] == m_library->GetSortMode())
+        if (i<kSortCount && kSortModes[i] == m_library->GetSortMode())
             ui.DrawQuadRounded(x + kPopupW - 10.0f, center - 2.0f, 4.0f, 4.0f,
                                WithAlpha(kMenuSelectionColor, alpha), 2.0f);
     }
@@ -388,6 +418,18 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
     const float a = fadeProgress;
     if (!m_recentView)
     {
+    // Same search action is accessible from the L/X picker on a physical
+    // controller, so the pointer is never required.
+    {
+        const float x=(ShowsArChip()?kArX:kFilterX)-4.0f-kSearchW+ox, y=kChipY+oy;
+        const bool active=m_library && !m_library->Search().empty();
+        const auto ink=WithAlpha(active?kMenuSelectionColor:kMenuDimTextColor,a);
+        ui.DrawQuadRounded(x,y,kSearchW,kChipH,WithAlpha(kMenuCardColor,a),kChipH/2);
+        ui.DrawQuadRounded(x+4,y+2,6.4f,6.4f,ink,3.2f);
+        ui.DrawQuadRounded(x+5.1f,y+3.1f,4.2f,4.2f,WithAlpha(kMenuCardColor,a),2.1f);
+        ui.DrawQuadRounded(x+9,y+8,3.0f,1.3f,ink,0.65f);
+        ui.DrawQuadRounded(x+10.5f,y+9,1.5f,1.5f,ink,0.75f);
+    }
     // AR: the room around the screen (passthrough) - a headset icon whose
     // lenses light up, and "AR".
     if (ShowsArChip())
@@ -429,9 +471,9 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
                           3.4f, 4.6f, a * (packs ? 1.0f : 0.55f));
     }
     // Filtered down to nothing.
-    if (m_library && m_library->IsOnlyPacks() && m_library->Games().empty())
+    if (m_library && m_library->Games().empty() && (m_library->IsOnlyPacks() || !m_library->Search().empty()))
     {
-        const char *text = m_library->CheckingPacks() ? kLookingForPacks : kNoPacks;
+        const char *text = !m_library->Search().empty() ? "No matching games" : m_library->CheckingPacks() ? kLookingForPacks : kNoPacks;
         const UiFontHandle font = m_resources->bodyFont;
         const float tw = ui.GetTextWidth(font, text);
         ui.DrawText(font, text, kContentX + (kContentWidth - tw) / 2.0f + ox,
@@ -479,13 +521,21 @@ void LibraryPage::HandlePointer(const MenuPointer &pointer)
     {
         const int row = static_cast<int>((pointer.y - kPopupY - 4.0f) / kPopupRow);
         const bool inside = pointer.x >= kPopupX && pointer.x <= kPopupX + kPopupW &&
-                            pointer.y >= kPopupY + 4.0f && pointer.y < kPopupY + 4.0f + kPopupRow * kSortCount;
-        if (inside && row >= 0 && row < kSortCount)
+                            pointer.y >= kPopupY + 4.0f && pointer.y < kPopupY + 4.0f + kPopupRow * kPickerCount;
+        if (inside && row >= 0 && row < kPickerCount)
         {
             if (pointer.moved || pointer.clicked) m_sortCursor = row;
             if (pointer.clicked) { m_sortPointerConsumed = true; ApplySort(row); }
         }
         else if (pointer.clicked) { m_sortPointerConsumed = true; DismissOverlay(); }
+        return;
+    }
+    const float searchX=(ShowsArChip()?kArX:kFilterX)-4.0f-kSearchW;
+    if (!m_recentView && m_grid && pointer.clicked && pointer.x>=searchX && pointer.x<=searchX+kSearchW &&
+        pointer.y>=kChipY && pointer.y<=kChipY+kChipH)
+    {
+        m_sortPointerConsumed=true;
+        OpenSearch();
         return;
     }
     if (!m_recentView && ShowsArChip() && pointer.clicked && pointer.x >= kArX && pointer.x <= kArX + kArW && pointer.y >= kChipY &&

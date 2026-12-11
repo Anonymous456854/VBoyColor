@@ -9,11 +9,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
 namespace
 {
+    std::string FoldSearch(std::string text)
+    {
+        for (char &c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c-'A'+'a');
+        return text;
+    }
+
     // Where the thumbnails are kept: one file, so the ROMs folder isn't
     // searched once per game (slow through Android's folder access).
     constexpr const char *kArchiveName = "library.thumbs";
@@ -449,8 +456,20 @@ void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, 
     Sort();
 }
 
+void ThumbnailLibrary::SetSearch(const std::string &query)
+{
+    const auto first=query.find_first_not_of(" \t\r\n");
+    const std::string trimmed=first==std::string::npos ? "" : query.substr(first,query.find_last_not_of(" \t\r\n")-first+1);
+    if (m_search==trimmed) return;
+    m_search=trimmed;
+    Sort();
+}
+
 void ThumbnailLibrary::Sort()
 {
+    const auto needle=FoldSearch(m_search);
+    for (Game &game : m_games)
+        game.searchMatches=needle.empty() || game.searchName.find(needle)!=std::string::npos;
     // Build ranks once per sort instead of searching history in each comparison.
     std::unordered_map<std::string, int> recentRanks;
     if (m_recentView || m_sortMode == SortMode::Recent)
@@ -468,7 +487,7 @@ void ThumbnailLibrary::Sort()
         // The Library's own color-pack filter does not hide them here.
         if (m_recentView)
             return recentRank(game.rom.name) >= static_cast<int>(m_recent.size());
-        return m_onlyPacks && !game.hasPack;
+        return !game.searchMatches || (m_onlyPacks && !game.hasPack);
     };
     std::stable_sort(m_games.begin(), m_games.end(), [&](const Game &a, const Game &b)
                      {
@@ -701,6 +720,7 @@ void ThumbnailLibrary::Rescan()
     {
         Game game;
         game.rom = rom;
+        game.searchName = FoldSearch(rom.name);
         game.order = static_cast<int>(m_games.size());
         SplitName(rom.name, game.title, game.details);
         for (const char *extension : {".png", ".jpg", ".jpeg"})

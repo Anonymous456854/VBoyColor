@@ -59,6 +59,8 @@ public:
         Tag tag = Tag::None;
         int score = -1; // Unrated; 0..100 otherwise
         bool favorite = false;
+        std::string searchName; // ASCII-folded filename, built once on scan
+        bool searchMatches = true;
         std::string metadataId; // content fingerprint, independent of filename
         bool identityChecked = false;
         bool failed = false;  // it couldn't be made
@@ -102,6 +104,8 @@ public:
     // The games A-Z, or the last played first (then the rest A-Z) - the
     // order Games() lists them in.
     void SetSortMode(SortMode mode);
+    void SetSearch(const std::string &query);
+    const std::string &Search() const { return m_search; }
     SortMode GetSortMode() const { return m_sortMode; }
     void SetSortRecent(bool recent) { SetSortMode(recent ? SortMode::Recent : SortMode::Az); }
     bool IsSortRecent() const { return m_sortMode == SortMode::Recent; }
@@ -189,6 +193,7 @@ private:
     std::vector<std::string> m_recent;
     std::string m_lastPlayed;
     SortMode m_sortMode = SortMode::Az;
+    std::string m_search;
     bool m_recentView = false; // only show games actually played
     struct Metadata { Tag tag = Tag::None; int score = -1; bool favorite = false; };
     std::unordered_map<std::string, Metadata> m_metadata;

@@ -19,6 +19,7 @@ class Platform;
 // Without a ROMs folder (Android, after "Change ROMs folder") or without
 // ROMs, it says so instead.
 class GameControlsPage;
+class TextInputPage;
 
 class LibraryPage : public MenuPage
 {
@@ -27,6 +28,7 @@ public:
 
     // Where holding a game's card goes (its own controls).
     GameControlsPage *gameControlsPage = nullptr;
+    TextInputPage *searchInputPage = nullptr;
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
     void OnShow() override;
@@ -49,6 +51,8 @@ private:
     void ToggleView();
     void ToggleSort();
     void ApplySort(int index);
+    void OpenSearch();
+    void ApplySearch(const std::string &query);
     void DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha);
     bool m_sortOpen = false;
     bool m_sortPointerConsumed = false;
