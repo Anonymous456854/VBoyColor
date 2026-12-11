@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.15)
+project(ThumbnailFramingTests LANGUAGES CXX)
+enable_testing()
+add_executable(thumbnail_framing_test thumbnail_framing_test.cpp)
+target_compile_features(thumbnail_framing_test PRIVATE cxx_std_17)
+target_include_directories(thumbnail_framing_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../core")
+add_test(NAME thumbnail_framing COMMAND thumbnail_framing_test)

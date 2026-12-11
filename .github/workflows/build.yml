@@ -59,6 +59,12 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Test generated thumbnail framing
+        run: |
+          cmake -S tools/tests -B build-thumbnail-tests -A x64
+          cmake --build build-thumbnail-tests --config Debug
+          ctest --test-dir build-thumbnail-tests -C Debug --output-on-failure
+
       - name: Configure
         run: |
           set -o pipefail
