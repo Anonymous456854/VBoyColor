@@ -452,19 +452,29 @@ namespace
                     continue;
                 std::filesystem::path backup = target;
                 backup += ".bak";
-                std::filesystem::remove(backup, fileEc);
-                std::filesystem::rename(target, backup, fileEc);
-                if (fileEc)
-                    continue;
+                // Preserve the current target until its replacement is durable.
+                // Copy the backup first rather than moving the target away.
+                std::ifstream prior(target,std::ios::binary);
+                if (!prior) return -1;
+                const std::vector<uint8_t> oldBytes((std::istreambuf_iterator<char>(prior)),{});
+                if (prior.bad() || oldBytes.size()!=std::filesystem::file_size(target,fileEc) || fileEc) return -1;
+                prior.close();
+                if (!AtomicWriteFile(backup,oldBytes.data(),oldBytes.size())) return -1;
             }
-            if (std::filesystem::copy_file(it->path(), target, fileEc))
-            {
-                // (with the original's time, so the copy isn't "newer" than it)
-                std::error_code timeEc;
-                std::filesystem::last_write_time(target, std::filesystem::last_write_time(it->path(), timeEc), timeEc);
-                ++copied;
-            }
+            std::ifstream in(it->path(),std::ios::binary);
+            if (!in) return -1;
+            const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),{});
+            if (in.bad() || bytes.size()!=std::filesystem::file_size(it->path(),fileEc) || fileEc) return -1;
+            in.close();
+            if (!AtomicWriteFile(target,bytes.data(),bytes.size())) return -1;
+            // Preserve the original's time so the copy isn't considered newer.
+            std::error_code timeEc;
+            const auto stamp=std::filesystem::last_write_time(it->path(),timeEc);
+            if (!timeEc) std::filesystem::last_write_time(target,stamp,timeEc);
+            ++copied;
         }
+        // Missing old directories are normal on a fresh installation.
+        if (ec && ec!=std::errc::no_such_file_or_directory) return -1;
         return copied;
     }
 

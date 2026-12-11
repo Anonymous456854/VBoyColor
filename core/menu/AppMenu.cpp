@@ -545,8 +545,12 @@ void AppMenu::ActivateSidebar(bool pressedA)
 
 void AppMenu::CloseGame()
 {
-    if (!m_resources.emulator || !m_resources.emulator->CloseGame())
+    if (!m_resources.emulator) return;
+    if (!m_resources.emulator->CloseGame())
+    {
+        if (m_resources.emulator->HasGame()) ShowNotice("Storage", "Close canceled - save failed", "Check the Saves folder", UiIconId::Save, 6.0f);
         return;
+    }
     // The library, nothing running.
     m_sidebarCursor = SidebarLibrary;
     GoTo(&m_libraryPage, -1);
@@ -563,7 +567,10 @@ void AppMenu::Quit()
         return;
     // (the game's battery save now - the rest is written as on any close)
     if (m_resources.emulator && m_resources.emulator->HasGame() && !m_resources.emulator->SaveRamNow())
-        return; // leave game open; user can fix storage and try again
+    {
+        ShowNotice("Storage", "Quit canceled - save failed", "Check the Saves folder", UiIconId::Save, 6.0f);
+        return;
+    }
     if (m_resources.settings)
         m_resources.settings->Save(*m_resources.platform);
     m_resources.platform->RequestQuit();

@@ -144,7 +144,7 @@ std::string LibraryPage::Subtitle() const
     const size_t count = m_library->Games().size(), all = m_library->AllCount();
     if (!m_library->Search().empty()) return std::to_string(count)+" found";
     // VR's extra AR chip leaves less room for status text.
-    if (ShowsArChip()) return std::to_string(count)+" games";
+    if (ShowsArChip()) return std::to_string(count);
     std::string text = m_library->IsOnlyPacks() ? std::to_string(count) + " of " + std::to_string(all) + " games"
                                                        : std::to_string(all) + (all == 1 ? " game" : " games");
     // Keep the header clear of the search and filter chips. The grid
@@ -253,6 +253,7 @@ void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float
         if (m_grid) m_grid->RefreshLabels();
         return;
     }
+    if (m_grid) m_grid->RefreshLabels(); // async metadata/filter sorting may have changed indices
     MenuPage::Update(buttonState, lastButtonState, deltaSeconds);
     if (m_sortOpen) return;
     if (!m_grid || !m_grid->Selected || !m_grid->onOptions)
@@ -347,7 +348,7 @@ void LibraryPage::ApplySort(int index)
 {
     DismissOverlay();
     if (index == kSortCount) { OpenSearch(); return; }
-    if (index == kSortCount+1) { ApplySearch(""); return; }
+    if (index == kSortCount+1) { ApplySearch(""); m_returningFromGameDetails=false; return; }
     if (!m_library || !m_grid || index < 0 || index >= kSortCount ||
         m_library->GetSortMode() == kSortModes[index])
         return;
@@ -367,6 +368,7 @@ void LibraryPage::OpenSearch()
     if (m_recentView || !m_library || !searchInputPage) return;
     searchInputPage->back=this;
     searchInputPage->sidebarItem=sidebarItem;
+    m_returningFromGameDetails=true; // preserve current selection if the keyboard is canceled
     searchInputPage->Open("Search games",m_library->Search(),false,[this](const std::string &query){ ApplySearch(query); });
     Navigate(searchInputPage,1);
 }

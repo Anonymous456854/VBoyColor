@@ -117,7 +117,7 @@ void FolderPage::Choose(const std::string &path)
         return;
     if (beforeChange && !beforeChange(m_kind))
     {
-        m_status = "Couldn't save library data - folder unchanged";
+        m_status = "Couldn't save data - folder unchanged";
         m_rebuild = true;
         return;
     }

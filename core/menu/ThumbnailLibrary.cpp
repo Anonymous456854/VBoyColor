@@ -469,7 +469,7 @@ void ThumbnailLibrary::Sort()
 {
     const auto needle=FoldSearch(m_search);
     for (Game &game : m_games)
-        game.searchMatches=needle.empty() || game.searchName.find(needle)!=std::string::npos;
+        game.searchMatches=m_recentView || needle.empty() || game.searchName.find(needle)!=std::string::npos;
     // Build ranks once per sort instead of searching history in each comparison.
     std::unordered_map<std::string, int> recentRanks;
     if (m_recentView || m_sortMode == SortMode::Recent)

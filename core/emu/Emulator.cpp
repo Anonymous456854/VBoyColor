@@ -1619,14 +1619,14 @@ bool Emulator::SaveState(int uiSlot)
 
     if (!m_platform->WriteRomsFile(StateFileName(uiSlot, "state"), true, data.data(), data.size()))
         return false;
-    m_platform->WriteRomsFile(StateFileName(uiSlot, "stateimg"), true, preview.data(), preview.size());
+    bool sidecarsOk=m_platform->WriteRomsFile(StateFileName(uiSlot, "stateimg"), true, preview.data(), preview.size());
     // The achievements' progress at this moment, beside it (".stateach" - always
     // written, so an older one never comes back with a newer state).
     {
         std::vector<uint8_t> progress = m_achievements.SaveProgress();
         if (progress.empty())
             progress = {'n', 'o', 'n', 'e'};
-        m_platform->WriteRomsFile(StateFileName(uiSlot, "stateach"), true, progress.data(), progress.size());
+        sidecarsOk=m_platform->WriteRomsFile(StateFileName(uiSlot, "stateach"), true, progress.data(), progress.size()) && sidecarsOk;
     }
 
     // And the left eye as the screen showed it (colors and all), for the
@@ -1650,11 +1650,11 @@ bool Emulator::SaveState(int uiSlot)
                                    out->insert(out->end(), static_cast<uint8_t *>(bytes), static_cast<uint8_t *>(bytes) + size);
                                },
                                &png, kPreviewWidth, kPreviewHeight, 3, rgb.data(), kPreviewWidth * 3);
-        if (!png.empty())
-            m_platform->WriteRomsFile(StateFileName(uiSlot, "statepng"), true, png.data(), png.size());
+        sidecarsOk=!png.empty() && m_platform->WriteRomsFile(StateFileName(uiSlot, "statepng"), true, png.data(), png.size()) && sidecarsOk;
     }
 
-    return true;
+    if (!sidecarsOk) LogLine("[Emulator] State saved, but one or more preview/achievement sidecars failed");
+    return sidecarsOk;
 }
 
 bool Emulator::LoadState(int uiSlot)
@@ -1880,7 +1880,11 @@ bool Emulator::SetGameAside()
         const size_t size = retro_serialize_size();
         m_asideState.resize(size);
         if (size == 0 || !retro_serialize(m_asideState.data(), size))
+        {
             m_asideState.clear();
+            LogLine("[Emulator] Thumbnail skipped: could not preserve running game");
+            return false;
+        }
         retro_unload_game();
     }
     m_gameAside = true;
