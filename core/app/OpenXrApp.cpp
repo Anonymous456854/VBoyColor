@@ -246,10 +246,15 @@ void OpenXrApp::Initialize(const InitInfo &info)
     CreateSwapchains();
 
     m_settings.Load(*m_platform); // no-op (defaults stand) on first run/missing file
-    ApplyDefaultGameplayBindings(m_standardInputSettings);
+    m_settings.InitializeControllerProfiles();
     if (m_settings.logWindow && std::string(kVersionString).find("-dev.") != std::string::npos) // (development builds only)
         m_platform->ShowLogWindow(true);
+    const bool originalMode = m_settings.virtualBoyControllerMode;
+    m_settings.SetControllerMode(true);
     ApplyDefaultGameplayBindings(m_settings);
+    m_settings.SetControllerMode(false);
+    ApplyDefaultGameplayBindings(m_settings);
+    m_settings.SetControllerMode(originalMode);
     m_appMenu.Initialize(m_uiRenderer, static_cast<VkFormat>(m_colorFormat), m_emulator, m_settings, *m_platform,
                          ButtonMappingProfile::Vr, m_passthroughExtAvailable);
 
@@ -975,24 +980,21 @@ void OpenXrApp::RenderFrame()
     if (menuButtonPressed && !m_lastMenuButtonPressed)
         m_appMenu.ToggleOpen();
     m_lastMenuButtonPressed = menuButtonPressed;
-    // The menu's own button (Button mapping > Menu) opens it from a game.
-    {
-        uint32_t states[3] = {m_buttonStates[0], m_buttonStates[1], m_buttonStates[2]};
-        const bool mappedMenu = m_settings.virtualBoyControllerMode
-            ? ButtonMapper::MenuButtonDown(
-                  states, ButtonMapper::MenuBindings(m_appMenu.Controls().Buttons(m_settings), m_settings.vbButtons))
-            : ButtonMapper::MenuButtonDown(
-                  states, ButtonMapper::MenuBindings(m_standardInputSettings.vbButtons, m_standardInputSettings.vbButtons));
-        if (mappedMenu && !m_mappedMenuWasDown && !m_appMenu.IsOpen() && m_emulator.HasGame())
-            m_appMenu.Show();
-        m_mappedMenuWasDown = mappedMenu;
-    }
-
     if (m_blockMenuChord)
     {
         m_buttonStates[ButtonMapper::DeviceGamepad] &= ~chord;
         m_lastButtonStates[ButtonMapper::DeviceGamepad] &= ~chord;
     }
+    // Both modes use their active editable profile, including per-game overrides.
+    {
+        uint32_t states[3] = {m_buttonStates[0], m_buttonStates[1], m_buttonStates[2]};
+        const bool mappedMenu = ButtonMapper::MenuButtonDown(
+            states, ButtonMapper::MenuBindings(m_appMenu.Controls().Buttons(m_settings), m_settings.vbButtons));
+        if (mappedMenu && !m_mappedMenuWasDown && !m_appMenu.IsOpen() && m_emulator.HasGame())
+            m_appMenu.Show();
+        m_mappedMenuWasDown = mappedMenu;
+    }
+
     UpdateMenuPointer(frameState.predictedDisplayTime);
     m_appMenu.Update(m_buttonStates, m_lastButtonStates, deltaSeconds);
     // Switching this setting off inside Update() must also stop any hand
@@ -1051,9 +1053,7 @@ void OpenXrApp::RenderFrame()
     uint32_t joypadBits = 0;
     if (!m_appMenu.IsOpen())
     {
-        joypadBits = m_settings.virtualBoyControllerMode
-            ? ButtonMapper::TranslateToVBBitmask(gameplayButtonStates, m_appMenu.Controls().Buttons(m_settings))
-            : ButtonMapper::TranslateToVBBitmask(gameplayButtonStates, m_standardInputSettings.vbButtons);
+        joypadBits = ButtonMapper::TranslateToVBBitmask(gameplayButtonStates, m_appMenu.Controls().Buttons(m_settings));
     }
     m_emulator.SetGameplayInput(joypadBits);
     // Before RunFrame, and even while paused: a palette change from the

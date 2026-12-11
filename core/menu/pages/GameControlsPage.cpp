@@ -2,6 +2,7 @@
 #include "input/TouchControls.h"
 #include "io/GameControls.h"
 #include "io/Platform.h"
+#include "io/Settings.h"
 #include "menu/ThumbnailLibrary.h"
 #include "menu/pages/AppMenuLayout.h"
 
@@ -50,7 +51,9 @@ void GameControlsPage::Rebuild()
     if (!m_list || !m_platform)
         return;
     ButtonMapper::MappedButtons own[16];
-    const bool ownButtons = GameControls::Load(*m_platform, m_game, own);
+    const bool vbMode = m_res->buttonMappingProfile == ButtonMappingProfile::Phone ||
+                        !m_res->settings || m_res->settings->virtualBoyControllerMode;
+    const bool ownButtons = GameControls::Load(*m_platform, m_game, own, vbMode);
     m_list->Clear();
 
     m_tag = 0;
@@ -93,9 +96,9 @@ void GameControlsPage::Rebuild()
                      }, nullptr, nullptr, UiIconId::Mapping)
         ->SetValue(ownButtons ? "Its own" : "General");
     if (ownButtons)
-        m_list->AddEntry("Use the general mapping", [this](MenuItem *)
+        m_list->AddEntry("Use the general mapping", [this, vbMode](MenuItem *)
                          {
-                             GameControls::Forget(*m_platform, m_game);
+                             GameControls::Forget(*m_platform, m_game, vbMode);
                              if (m_res->gameControls)
                                  m_res->gameControls->Reload(*m_platform);
                              m_rebuild = true;

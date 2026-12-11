@@ -209,7 +209,7 @@ private:
     AppSettings m_settings;
     // Clean original Quest / standard gamepad bindings, never saved.
     // The user's custom mapping remains in m_settings when mode is OFF.
-    AppSettings m_standardInputSettings;
+    // Both controller profiles now live in m_settings.
     // Set by RenderFrame right before RenderScreenLayer/RenderMenuLayer, from
     // xrLocateViews' output - only valid (m_headPoseValid true) on frames
     // where the runtime actually located fresh view poses (see RenderFrame's

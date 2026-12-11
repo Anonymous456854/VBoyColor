@@ -117,7 +117,7 @@ struct AppSettings
     // defaults in place) on a mismatch rather than attempting migration,
     // except from version 11, whose layout is an exact prefix of this one
     // (12 only appended selectedShadePalette) - see Settings.cpp.
-    static constexpr int kVersion = 31;
+    static constexpr int kVersion = 32;
 
     // Move Screen / Follow Head. Only OpenXrApp's quad-layer pose consumes
     // these - meaningless on the flat pc2d debug build.
@@ -241,6 +241,19 @@ struct AppSettings
 
     // Version 31: set only when the first-use warning is accepted with Yes.
     bool virtualBoyModeWarningAccepted = false;
+
+    // Version 32: vbButtons/hotkeys are the active profile. The other
+    // controller mode has its own persisted bindings, including hotkeys.
+    ButtonMapper::MappedButtons inactiveVbButtons[16]{};
+    Hotkey inactiveHotkeys[kHotkeySlots]{};
+    bool inactiveHotkeysSet = false;
+    bool inactivePaintingTools = false;
+    bool controllerProfilesInitialized = false;
+
+    // Windows apps initialize both profiles once, then swap only on a mode
+    // change. Existing v31 custom gameplay bindings belong to VB mode.
+    void InitializeControllerProfiles();
+    void SetControllerMode(bool enabled);
 
     // What the screen should be drawn with (Emulator::DrawScreen's tint/
     // patternIndex) - neutral while a shade palette is active, since its

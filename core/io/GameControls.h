@@ -15,7 +15,7 @@ class GameControls
 {
 public:
     // The game playing ("" none): its own mapping is read when it changes.
-    void SetGame(Platform &platform, const std::string &game);
+    void SetGame(Platform &platform, const std::string &game, bool vbMode = true);
     // The mapping in force: the game's own, else the general one.
     using Mapping = ButtonMapper::MappedButtons[16];
     const Mapping &Buttons(const AppSettings &settings) const;
@@ -23,13 +23,14 @@ public:
     void Reload(Platform &platform);
 
     // A game's own mapping into out[16]: false if it has none.
-    static bool Load(Platform &platform, const std::string &game, ButtonMapper::MappedButtons out[16]);
-    static void Save(Platform &platform, const std::string &game, const ButtonMapper::MappedButtons in[16]);
+    static bool Load(Platform &platform, const std::string &game, ButtonMapper::MappedButtons out[16], bool vbMode = true);
+    static void Save(Platform &platform, const std::string &game, const ButtonMapper::MappedButtons in[16], bool vbMode = true);
     // Back to the general mapping.
-    static void Forget(Platform &platform, const std::string &game);
+    static void Forget(Platform &platform, const std::string &game, bool vbMode = true);
 
 private:
     std::string m_game;
     bool m_has = false;
+    bool m_vbMode = true;
     ButtonMapper::MappedButtons m_buttons[16] = {};
 };

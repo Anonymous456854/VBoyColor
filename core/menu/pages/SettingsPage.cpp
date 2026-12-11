@@ -523,7 +523,7 @@ void SettingsPage::RequestControllerMode()
 {
     if (m_settings->virtualBoyControllerMode)
     {
-        m_settings->virtualBoyControllerMode = false;
+        m_settings->SetControllerMode(false);
     }
     else if (!m_settings->virtualBoyModeWarningAccepted)
     {
@@ -532,7 +532,7 @@ void SettingsPage::RequestControllerMode()
         return;
     }
     else
-        m_settings->virtualBoyControllerMode = true;
+        m_settings->SetControllerMode(true);
     RefreshVrControllerLabel();
     m_settings->Save(*m_platform);
 }
@@ -544,7 +544,7 @@ void SettingsPage::FinishControllerWarning(bool yes)
     if (yes)
     {
         m_settings->virtualBoyModeWarningAccepted = true;
-        m_settings->virtualBoyControllerMode = true;
+        m_settings->SetControllerMode(true);
         RefreshVrControllerLabel();
         m_settings->Save(*m_platform);
     }

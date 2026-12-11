@@ -63,6 +63,8 @@ namespace
             return offsetof(AppSettings, librarySortMode);
         case 30:
             return offsetof(AppSettings, virtualBoyModeWarningAccepted);
+        case 31:
+            return offsetof(AppSettings, inactiveVbButtons);
         default:
             return 0;
         }
@@ -78,6 +80,42 @@ namespace
         return true;
     }
 } // namespace
+
+void AppSettings::InitializeControllerProfiles()
+{
+    if (controllerProfilesInitialized)
+        return;
+    // In v31 standard mode actually played with a separate default map,
+    // while the editor wrote the shared custom (VB) map. Preserve that map
+    // for VB mode and start standard mode with its actual previous defaults.
+    if (!virtualBoyControllerMode)
+        for (int i = 0; i < 16; ++i)
+        {
+            inactiveVbButtons[i] = vbButtons[i];
+            vbButtons[i] = {};
+        }
+    // Old hotkeys were shared; keep the user's existing choices in both
+    // profiles as a starting point rather than silently discarding them.
+    for (int i = 0; i < kHotkeySlots; ++i)
+        inactiveHotkeys[i] = hotkeys[i];
+    inactiveHotkeysSet = hotkeysSet;
+    inactivePaintingTools = paintingTools;
+    controllerProfilesInitialized = true;
+}
+
+void AppSettings::SetControllerMode(bool enabled)
+{
+    if (enabled == virtualBoyControllerMode)
+        return;
+    InitializeControllerProfiles();
+    for (int i = 0; i < 16; ++i)
+        std::swap(vbButtons[i], inactiveVbButtons[i]);
+    for (int i = 0; i < kHotkeySlots; ++i)
+        std::swap(hotkeys[i], inactiveHotkeys[i]);
+    std::swap(hotkeysSet, inactiveHotkeysSet);
+    std::swap(paintingTools, inactivePaintingTools);
+    virtualBoyControllerMode = enabled;
+}
 
 void AppSettings::Save(Platform &platform) const
 {
@@ -103,6 +141,8 @@ bool AppSettings::Load(Platform &platform)
         if (!shared.LoadFile(platform, kSettingsFileName))
             return false;
         for (ButtonMapper::MappedButtons &buttons : shared.vbButtons)
+            buttons = {};
+        for (ButtonMapper::MappedButtons &buttons : shared.inactiveVbButtons)
             buttons = {};
         *this = shared;
         return true;

@@ -196,11 +196,16 @@ void AppMenu::Initialize(UiRenderer &ui, VkFormat targetFormat, Emulator &emulat
     m_resources.settings = &settings;
     // The window app's hotkeys start as their defaults (once - after that
     // they're the player's, cleared ones too).
-    if (mappingProfile == ButtonMappingProfile::Desktop && !settings.hotkeysSet)
+    if (mappingProfile == ButtonMappingProfile::Desktop)
     {
-        for (int i = 0; i < kHotkeySlots; ++i)
-            settings.hotkeys[i] = i < kHotkeyActionCount ? DefaultHotkey(static_cast<HotkeyAction>(i)) : Hotkey{};
-        settings.hotkeysSet = true;
+        auto defaults = [](Hotkey (&keys)[kHotkeySlots], bool &isSet) {
+            if (isSet) return;
+            for (int i = 0; i < kHotkeySlots; ++i)
+                keys[i] = i < kHotkeyActionCount ? DefaultHotkey(static_cast<HotkeyAction>(i)) : Hotkey{};
+            isSet = true;
+        };
+        defaults(settings.hotkeys, settings.hotkeysSet);
+        defaults(settings.inactiveHotkeys, settings.inactiveHotkeysSet);
     }
     m_resources.buttonMappingProfile = mappingProfile;
     m_resources.passthroughSupported = passthroughSupported;
@@ -796,7 +801,9 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
 {
     // The game playing's own button mapping, if it has one (read when the game changes).
     if (m_resources.platform && m_resources.emulator)
-        m_gameControls.SetGame(*m_resources.platform, m_resources.emulator->RomName());
+        m_gameControls.SetGame(*m_resources.platform, m_resources.emulator->RomName(),
+            m_resources.buttonMappingProfile == ButtonMappingProfile::Phone ||
+            !m_resources.settings || m_resources.settings->virtualBoyControllerMode);
 
     // Per-bit, not all-or-nothing: releasing one of two suppressed buttons
     // must free it up again even while the other is still held.

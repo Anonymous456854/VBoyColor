@@ -293,7 +293,8 @@ void EmulatorButtonMapPage::OpenFor(const std::string &game, const std::string &
     m_game = game;
     m_gameTitle = title;
     m_gameBack = back;
-    if (!game.empty() && m_settings && m_platform && !GameControls::Load(*m_platform, game, m_gameButtons))
+    if (!game.empty() && m_settings && m_platform && !GameControls::Load(*m_platform, game, m_gameButtons,
+            m_mappingProfile == ButtonMappingProfile::Phone || m_settings->virtualBoyControllerMode))
         for (int i = 0; i < 16; ++i)
             m_gameButtons[i] = m_settings->vbButtons[i]; // (from the general one, until it's changed)
     if (!m_rowEntries.empty())
@@ -318,7 +319,8 @@ void EmulatorButtonMapPage::RefreshLabels(bool save)
         m_settings->Save(*m_platform);
     else
     {
-        GameControls::Save(*m_platform, m_game, m_gameButtons);
+        GameControls::Save(*m_platform, m_game, m_gameButtons,
+            m_mappingProfile == ButtonMappingProfile::Phone || m_settings->virtualBoyControllerMode);
         if (m_gameControls)
             m_gameControls->Reload(*m_platform);
     }

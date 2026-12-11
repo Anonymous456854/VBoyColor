@@ -12,6 +12,7 @@ or certified release.
 - Reusable artwork/icon textures, visible-row rendering, cached measurements, improved folder reload and stale-result handling.
 - First-use GPA warning, navigation/input isolation, safer individual file replacement, SRAM retry and failure handling, folder-copy protection.
 - Updated README and bundled instructions.
+- Compact menu-only successful save-state confirmation, smooth search icon, release-based Select/Edit chord handling, and independently saved controller-mode mappings/hotkeys (settings v32).
 
 Excluded experiments: WarZone CPU/VIP work (#2/#3/#5), alternate Shrooms
 core (#23), adaptive thumbnail framing (#25). The generated art style

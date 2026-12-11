@@ -20,7 +20,7 @@ The distributed and tested target is Windows x64, including Meta Quest connected
 ## What's different from upstream
 
 - Original Virtual Boy controller support through the GPA adapter: both D-pads, A/B, L/R, Start/Select, raw joystick axes and hats, corrected physical A/B ordering and menu shortcuts.
-- Reversible Virtual Boy controller mode, with a first-use hardware warning and standard controller defaults. Existing custom mappings are preserved when switching modes.
+- Reversible Virtual Boy controller mode, with a first-use hardware warning and standard controller defaults. Each mode has independent saved gameplay mappings and desktop hotkeys; switching restores that mode’s settings.
 - VR controller/laser toggle, emergency offline recovery, and less intrusive laser movement when navigating with buttons or sticks.
 - Four-column square-card library, full-width List view, game details, typed 0–100 scores, categories, favorites, a direct sort picker, search and a separate ten-game Recents page.
 - Manual artwork takes priority over optional downloads. Generated title-screen artwork uses a dark matte with aspect-correct pixel scaling.
@@ -40,11 +40,11 @@ The existing keyboard, ordinary gamepad and Quest controller profiles remain ava
 | Choose / back | A / B | A / B |
 | List / Card view | R | Y |
 | Sort and search picker | L | X |
-| Game details | Select | Left stick click (L3) |
+| Game details | Select (release by itself) | Left stick click (L3) |
 
-The Windows desktop menu can also be operated with a mouse and keyboard (arrow keys, Enter, Esc; Tab or Esc opens the menu with default bindings). Mouse right-click or a long press on a game can open its details. Hotkeys and remapping are in Settings → Controls. Existing per-game controls and screen/color preferences are supported.
+The Windows desktop menu can also be operated with a mouse and keyboard (arrow keys, Enter, Esc; Tab or Esc opens the menu with default bindings). Mouse right-click or a long press on a game can open its details. Hotkeys and remapping are in Settings → Controls. Per-game controller overrides are also mode-specific; screen/color preferences are unchanged. On upgrade, legacy custom button mappings remain in VB mode, standard starts with its previous actual defaults, and existing desktop hotkeys are copied into both profiles as a starting point.
 
-In PC VR, the left Quest Menu button may be reserved by your runtime; the existing long left-stick-click menu shortcut is available. A short L3 press in Library opens Game details. Pressing Select + Start on the GPA to open the VR menu is intended not to trigger the Select/Edit shortcut; release both before pressing Select again.
+In PC VR, the left Quest Menu button may be reserved by your runtime; the existing long left-stick-click menu shortcut is available. A short L3 press in Library opens Game details. Select/Edit triggers on a Select-only release. The Select + Start menu chord consumes both buttons until both are released.
 
 ### VR controller toggle and emergency recovery
 
