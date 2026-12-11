@@ -1,35 +1,32 @@
 VBoy Color manual BoxArt and game details
-===========================================
+==========================================
 
-Put your own cover pictures in this BoxArt folder.
-The name before .png / .jpg / .jpeg must exactly match the ROM filename
-(before .vb, .vboy or another game ROM extension).
+Place your own PNG, JPG or JPEG cover pictures here. The filename stem
+must match the .vb ROM exactly. For example:
+  roms/Bound High.vb
+  roms/BoxArt/Bound High.png
 
-Examples:
-  roms/_Virtual Color Breakout (HB).vb
-  roms/BoxArt/_Virtual Color Breakout (HB).png
+Square images fit best. Manual images are fitted without stretching;
+they always take priority over downloaded or generated artwork.
 
-  roms/Nester's Funky Bowling (USA).vb
-  roms/BoxArt/Nester's Funky Bowling (USA).jpg
+Library > SEL (VB mode), L3 (standard mode), or Edit > Game details
+lets you set a category, whole-number score from 0 to 100 (blank for
+unrated), and favorite. These are stored automatically in metadata.tsv.
 
-Images display in a square without stretching their proportions: tall or
-wide images are fitted over a subtle blurred background.
+UTF-8, tab-separated metadata format:
+  id:CRC32-size<TAB>category<TAB>score<TAB>favorite
+CRC32 is eight lowercase hexadecimal digits and size is the decimal
+ROM length in bytes. Categories: Official, Unreleased, Homebrew, or
+blank. Score: 0-100 or blank. Favorite: favorite or blank.
+Identical ROM bytes share metadata, even after renaming. Different
+ROM revisions may have separate IDs. No legacy filename migration
+is included. Manual artwork and .srm saves remain filename-based.
 
-Game categories and scores are saved to "metadata.tsv" in this folder
-automatically when edited in Library > SEL / L3 / Edit > Game details. These files are portable: copy your BoxArt folder to a new build.
-VR and non-VR Windows apps share the same data when they use the same ROM
-folder. If you set a different Games folder under Settings > Folders,
-create a BoxArt subfolder there.
+The two Windows apps share these annotations when using the same
+ROM folder. Back up metadata.tsv and your covers. If choosing a
+different Games folder, create its own BoxArt subfolder.
 
-metadata.tsv format (UTF-8, TAB-separated, one game per line):
-  ROM file stem<TAB>Official|Unreleased|Homebrew<TAB>score 0..100 or blank
-Games without a score appear at the end of the Score sort.
-Settings > Library > Download box art optionally fetches missing covers
-from libretro's thumbnail collection. This is OFF or ON according to your
-saved preference. Your BoxArt images ALWAYS take priority, even when the
-download toggle is OFF, and downloads never replace a matching local image.
-Settings > Library > Make thumbnails again regenerates title-screen
-fallbacks without changing your manual artwork, downloaded cover cache,
-categories, or scores.
-If a game has no manually supplied or downloaded cover, VBoy Color can
-generate a square title-screen fallback.
+Settings > Library > Download box art governs optional remote covers.
+Make thumbnails again rebuilds generated title-screen fallbacks
+without modifying manual artwork or metadata. Generated captures
+may be imperfect; use a matching manual cover as a workaround.
