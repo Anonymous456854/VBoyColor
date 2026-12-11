@@ -9,7 +9,7 @@ must match the .vb ROM exactly. For example:
 Square images fit best. Manual images are fitted without stretching;
 they always take priority over downloaded or generated artwork.
 
-Library > SEL (VB mode), L3 (standard mode), or Edit > Game details
+Library > release SEL (VB mode), L3 (standard mode), or Edit > Game details
 lets you set a category, whole-number score from 0 to 100 (blank for
 unrated), and favorite. These are stored automatically in metadata.tsv.
 

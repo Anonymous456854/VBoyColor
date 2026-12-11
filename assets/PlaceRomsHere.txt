@@ -4,9 +4,12 @@ Default Windows layout:
   BoxArt/   manual PNG/JPG/JPEG covers and ROM-ID metadata.tsv
   Saves/    cartridge/battery save data (.srm)
   States/   save states, previews, settings.dat, settings-vr.dat,
-            thumbnail cache and recent history
+            controller-mode mappings, thumbnail cache and recent history
 
 The folders are created as needed. Existing root-level .srm files are
 moved into Saves when possible; a conflicting destination is never
 overwritten by migration. Custom folders in Settings > Folders are
 honored. Back up important data before upgrading or changing folders.
+The Windows apps keep separate settings files; older settings migrate
+automatically to the independent Standard/VB controller profiles.
+Retain a backup of old settings if you may downgrade.

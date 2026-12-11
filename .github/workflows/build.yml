@@ -82,6 +82,11 @@ jobs:
           cp assets/BoxArt-README.txt "$dir/roms/BoxArt/README.txt"
           cp "assets/Enable Quest Controllers (Emergency).cmd" "$dir/"
           cp -r README.md LICENSE THIRD-PARTY-NOTICES.md licenses "$dir/"
+          cp third_party/beetle-vb-libretro/COPYING "$dir/licenses/Beetle-VB-COPYING.txt"
+          mkdir -p "$dir/docs" "$dir/assets/logo"
+          cp docs/FORK-CHANGELOG.md docs/BUILDING.md docs/COLOR_PACKS.md "$dir/docs/"
+          cp assets/logo/vboycolor-logo.png "$dir/assets/logo/"
+          cp assets/BoxArt-README.txt "$dir/assets/"
           7z a -tzip "$dir.zip" "$dir" > /dev/null
           echo "PACKAGE=$dir" >> "$GITHUB_ENV"
 

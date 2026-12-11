@@ -14,6 +14,4 @@ or certified release.
 - Updated README and bundled instructions.
 - Compact menu-only successful save-state confirmation, smooth search icon, release-based Select/Edit chord handling, and independently saved controller-mode mappings/hotkeys (settings v32).
 
-Excluded experiments: WarZone CPU/VIP work (#2/#3/#5), alternate Shrooms
-core (#23), adaptive thumbnail framing (#25). The generated art style
-from #24 remains.
+- Successful state loading resumes silently, including via desktop hotkeys; failures remain visible.

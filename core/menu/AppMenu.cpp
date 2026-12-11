@@ -1443,10 +1443,7 @@ bool AppMenu::RunHotkeyAction(HotkeyAction action)
             if (!emulator->SaveStateExists(slot))
                 ShowNotice("Save state", "Slot " + std::to_string(slot) + " is empty", gameName, UiIconId::Load);
             else if (emulator->LoadState(slot))
-            {
-                Hide();
-                ShowNotice("Save state", "Loaded slot " + std::to_string(slot), gameName, UiIconId::Load);
-            }
+                Hide(); // success resumes silently, just like Load in the menu
             else
                 ShowNotice("Save state", "Couldn't load slot " + std::to_string(slot), gameName, UiIconId::Load);
         }

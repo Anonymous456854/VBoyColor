@@ -15,18 +15,21 @@ Get the Windows x64 ZIP from [this fork's releases](https://github.com/Anonymous
 3. Run `VBoyColor.exe` for desktop, or `VBoyColorVR.exe` for PC VR with a configured OpenXR runtime and connected headset.
 4. Standard controller mode is the default for fresh settings. For an original Virtual Boy controller connected through a Bliss-Box Gamer-Pro Advanced.2 (GPA) USB adapter, enable Settings → Controls → Virtual Boy controller mode. Read and accept the first-use warning.
 
-The distributed and tested target is Windows x64, including Meta Quest connected to a Windows PC for VR. Native Quest APKs, Android, Linux and standalone Libretro builds are not part of this fork's supported release. See the original project for its other platforms.
+The distribution target is Windows x64, including Meta Quest connected to a Windows PC for VR. Native Quest APKs, Android, Linux and standalone Libretro builds are not part of this fork's supported release. See the original project for its other platforms.
 
 ## What's different from upstream
 
 - Original Virtual Boy controller support through the GPA adapter: both D-pads, A/B, L/R, Start/Select, raw joystick axes and hats, corrected physical A/B ordering and menu shortcuts.
 - Reversible Virtual Boy controller mode, with a first-use hardware warning and standard controller defaults. Each mode has independent saved gameplay mappings and desktop hotkeys; switching restores that mode’s settings.
-- VR controller/laser toggle, emergency offline recovery, and less intrusive laser movement when navigating with buttons or sticks.
-- Four-column square-card library, full-width List view, game details, typed 0–100 scores, categories, favorites, a direct sort picker, search and a separate ten-game Recents page.
+- Mode-dependent VR controller/laser toggle, offline emergency recovery, and less intrusive laser movement when navigating with buttons or sticks.
+- Start + Select menu chord consumes both buttons until release; a Select-only release opens Game details without conflicting with the chord.
+- Four-column square-card library, full-width List view, game details, typed 0–100 scores, categories, favorites, a direct sort picker, controller-accessible search and a separate ten-game Recents page. Sorting preserves the current screen position; returning from Game details follows the edited ROM.
 - Manual artwork takes priority over optional downloads. Generated title-screen artwork uses a dark matte with aspect-correct pixel scaling.
 - ROM-content-based score, category and favorite metadata. Renaming the ROM does not change its identity if the bytes are unchanged.
-- Organized battery-save storage and safer desktop file writes.
-- Larger 12-hour clock, clearer button hints and compact metadata badges. Support is under Settings; the About page and upstream update checks are removed.
+- Organized battery-save storage, non-overwriting legacy SRAM migration, safer individual file replacement, SRAM retry and error recovery, and protected folder copying.
+- Compact menu-only successful save-state confirmation; successful state loading resumes without an overlay. Save and load failures still report errors.
+- Reduced redundant Library work, reusable icon/thumbnail resources and improved stale-result handling.
+- Larger local 12-hour clock, clearer controller button hints, compact color-coded score/category/favorite badges and aligned three-dot color-pack indicators. Close game is directly below Resume, Support is under Settings, and the About page and upstream update checks are removed.
 - Eighteen bundled color packs, including Virtual Color Breakout, and display-friendly names for several packs.
 
 ## Controllers and menu navigation
@@ -42,7 +45,7 @@ The existing keyboard, ordinary gamepad and Quest controller profiles remain ava
 | Sort and search picker | L | X |
 | Game details | Select (release by itself) | Left stick click (L3) |
 
-The Windows desktop menu can also be operated with a mouse and keyboard (arrow keys, Enter, Esc; Tab or Esc opens the menu with default bindings). Mouse right-click or a long press on a game can open its details. Hotkeys and remapping are in Settings → Controls. Per-game controller overrides are also mode-specific; screen/color preferences are unchanged. On upgrade, legacy custom button mappings remain in VB mode, standard starts with its previous actual defaults, and existing desktop hotkeys are copied into both profiles as a starting point.
+The Windows desktop menu can also be operated with a mouse and keyboard (arrow keys, Enter, Esc; Tab or Esc opens the menu with default bindings). Mouse right-click or a long press on a game can open its details. Hotkeys and remapping are in Settings → Controls. Per-game controller overrides are also mode-specific; screen/color preferences are unchanged. On upgrade from the previous shared controller settings, legacy custom button mappings remain in VB mode, standard starts with its previous actual defaults, and existing desktop hotkeys are copied into both profiles as a starting point. Each mode's reset and per-game overrides are independent. Desktop and PC VR settings files remain separate; the expanded settings format is migrated automatically. Back up old settings before upgrading, especially if you may downgrade.
 
 In PC VR, the left Quest Menu button may be reserved by your runtime; the existing long left-stick-click menu shortcut is available. A short L3 press in Library opens Game details. Select/Edit triggers on a Select-only release. The Select + Start menu chord consumes both buttons until both are released.
 
@@ -57,11 +60,11 @@ If you lose menu access, close `VBoyColorVR.exe`, then run **Enable Quest Contro
 
 ## Library
 
-Use the top chips to choose all games or games with color packs, change sorting, and switch List/Card view. Use L (VB mode) or X (standard mode) to open the organization picker. A confirms and B cancels. The picker contains A–Z, Official, Unreleased, Homebrew, and High to low score. Category sorts prioritize that category rather than hiding other categories. Favorites lead A–Z and the selected category only; they do not override score or recent-play order.
+Use the top chips to choose all games or games with color packs, change sorting, and switch List/Card view. Use L (VB mode) or X (standard mode) to open the organization picker. A confirms and B cancels. The picker contains A–Z, Official, Unreleased, Homebrew, and High to low score. Category sorts prioritize that category rather than hiding other categories. Favorites lead A–Z and the selected category only; they do not override score or recent-play order. Unrated games sort last by score. Changing the sort keeps the current screen/index position.
 
-Search is available via the magnifying-glass header button or **Search games...** in the L/X picker. Type with the existing on-screen keyboard or PC keyboard and choose Done (Enter on PC). The search matches ROM names without ASCII case sensitivity, combines with the color-pack filter and current sort, and works in both views. **Clear search** or an empty search restores the list. Search is session-local and does not affect Recents.
+Search is available via the magnifying-glass header button or **Search games...** in the L/X picker. Type with the existing on-screen keyboard or PC keyboard and choose Done (Enter on PC). The search matches substrings of ROM filename stems without ASCII case sensitivity, combines with the color-pack filter and current sort, and works in both views. The active icon is amber and the header shows the match count. B cancels without applying edits; an empty result is shown explicitly. **Clear search** or an empty search restores the list. Search is session-local and does not affect Recents.
 
-Open Game details with SEL/L3 or the pointer's Edit action to set a category (Official, Unreleased, Homebrew or none), score (whole numbers 0–100, blank or Clear score for unrated), and Favorite Game. A small amber star marks a favorite. Categories, scores and favorites are personal annotations; they are not supplied by the emulator.
+Open Game details by releasing Select in VB mode, clicking L3 in standard mode, or using the pointer's Edit action to set a category (Official, Unreleased, Homebrew or none), score (whole numbers 0–100, blank or Clear score for unrated), and Favorite Game. A small amber star marks a favorite. Official, Unreleased and Homebrew badges are gray, orange and red respectively, and score badges range from red through yellow to green. Categories, scores and favorites are personal annotations; they are not supplied by the emulator.
 
 Recents shows up to ten most recently played games available in the library. It shares the view preference with Library but not its search, category ordering or color-pack filter.
 
@@ -69,13 +72,13 @@ Recents shows up to ten most recently played games available in the library. It 
 
 Put matching PNG or JPEG images in `roms/BoxArt/`, with the same filename stem as the ROM. Square images fit best. For example, `Bound High.vb` and `BoxArt/Bound High.png`. Manual artwork always wins. Settings → Library → Download box art controls optional cover downloads from the Libretro thumbnail collection. Missing covers fall back to a generated title-screen image. Some games have very small logos, menus or other imperfect captures; supply a manual cover if desired. Make thumbnails again rebuilds generated fallbacks, not manual images.
 
-See [the bundled BoxArt instructions](assets/BoxArt-README.txt).
+See `roms/BoxArt/README.txt` in the Windows ZIP (the [source instructions](assets/BoxArt-README.txt) are also in this repository).
 
 ## Colors and VR
 
-The original Auto (layer/depth coloring), Multicolor, Gradient and Tint modes remain. The eighteen built-in packs are used in Auto/Multicolor, where available. A matching custom `.vbcp` file beside the ROM can override the built-in pack. See [color-pack documentation](docs/COLOR_PACKS.md).
+The original Auto (layer/depth coloring), Multicolor, Gradient and Tint modes remain. The eighteen built-in packs, including Virtual Color Breakout, are used in Auto/Multicolor where available. Renamed bundled packs retain compatibility aliases for their supported original ROM names. A matching custom `.vbcp` file beside the ROM can override the built-in pack. See [color-pack documentation](docs/COLOR_PACKS.md).
 
-The original screen placement, LED/Sharp/Smooth looks, VR passthrough and 3D screen/IPD offset settings remain. With 3D screen on, each eye receives its own image; off displays the left view to both eyes. Flat desktop also retains the existing 3D output options. Save states, screenshots, hotkeys, RetroAchievements, and upstream's recording/TAS and painting tools remain available where originally supported; they have not all received separate exhaustive regression tests.
+The original screen placement, LED/Sharp/Smooth looks, VR passthrough and 3D screen/IPD offset settings remain. With 3D screen on, each eye receives its own image; off displays the left view to both eyes. Flat desktop also retains the existing 3D output options. Save states, screenshots, hotkeys, RetroAchievements, and upstream's recording/TAS and painting tools remain available where originally supported. Successful state saves show a brief small confirmation only while the menu is open. Successful loads resume silently; errors remain visible. These retained features have not all received separate exhaustive regression tests.
 
 ## Files, saves and portability
 
@@ -99,30 +102,32 @@ roms/
     recent.txt
     library.thumbs
     Game.state
+    Game.statepng
+    Game.buttons
+    Game.standard-buttons
   screenshots/
 ```
 
-The two Windows apps have separate settings/mappings but use the same ROM library and, by default, the same saves. Settings → Folders can select custom locations. Back up the ROMs folder and any custom data folders before upgrading or moving folders.
+The two Windows apps have separate general settings and mappings but use the same ROM library and, by default, the same saves and per-game overrides. Legacy VB per-game overrides use `.buttons`; standard-mode overrides use `.standard-buttons`. Avoid running both apps against the same writable data at once. Settings → Folders can select custom locations. Back up the ROMs folder and any custom data folders before upgrading or moving folders.
 
-Battery saves use `roms/Saves/` by default. Legacy root-level `.srm` files are migrated on Windows without replacing a conflicting destination. If both exist, the Saves copy is used and the original remains for manual review. Custom Saves locations are honored. Save states are separate and remain in States (or its configured location).
+Battery saves use `roms/Saves/` by default. Legacy root-level `.srm` files are migrated on Windows without replacing a conflicting destination. If both exist, the Saves copy is used and the original remains for manual review. If migration fails and no new save exists, the legacy file remains a read fallback. Custom Saves locations are honored. Save states are separate and remain in States (or its configured location).
 
-Metadata is UTF-8 tab-separated data in `BoxArt/metadata.tsv`. Each identity is `id:<eight lowercase hex CRC32 digits>-<decimal ROM byte size>`. Identical ROM bytes share a rating/category/favorite; modified dumps may differ. No automatic migration from private development-era filename metadata is included. Manual artwork, SRAM and other name-based files are not automatically renamed when a ROM is renamed.
+Metadata is UTF-8 tab-separated data in `BoxArt/metadata.tsv`. Each identity is `id:<eight lowercase hex CRC32 digits>-<decimal ROM byte size>`. Identical ROM bytes share a rating/category/favorite; modified dumps may differ. Older filename-keyed metadata is not automatically converted. Manual artwork, SRAM and other name-based files are not automatically renamed when a ROM is renamed.
 
-Desktop writes stage a complete temporary file beside the destination before replacing it, so a failed write should not truncate an existing valid file. Failed SRAM writes are retried and reported; ordinary in-app close/quit is canceled if pending game progress cannot be written. Save-state files and their companion previews/achievement progress are individually protected, not a single multi-file transaction. This is not a substitute for a backup. Forced termination and storage/device failures may still lose unsaved progress.
+Desktop writes stage a complete temporary file beside the destination before replacing it, so a failed write should not truncate an existing valid file. Failed SRAM writes are retried and reported; ordinary in-app close, game switch, Games/Saves folder change or quit is canceled if pending game progress cannot be written. Failed folder copies retain the existing destination file and source; successful replacement retains the existing backup convention. Thumbnail generation does not set a running game aside if SRAM saving or temporary state serialization fails. Save-state files and their companion previews/achievement progress are individually protected, not a single multi-file transaction. This is not a substitute for a backup. Forced termination and storage/device failures may still lose unsaved progress.
 
 ## Known limitations and testing
 
-- Virtual WarZone graphical flashing beyond its menu is unresolved. Previous experimental core changes were not included.
+- Virtual WarZone may exhibit graphical flashing beyond its main menu.
 - Generated title-screen artwork varies by game. Use manual covers for poor captures.
 - Other physical USB adapters, native Quest/Android, and other upstream platforms are outside this fork's verified target.
 - Upstream update checks are disabled. Check this fork's release page manually.
-- Alternate-core (Shrooms) and experimental thumbnail-framing branches are not included.
 
 Please report the version/commit, Windows desktop or PC VR, controller/adapter, steps to reproduce, and relevant log/error. Avoid sharing ROMs, credentials, or personal save data unnecessarily.
 
 ## Building and source
 
-Clone this fork with its submodules. The Windows workflow builds both executables using CMake and Visual Studio 2022 and packages a ZIP. See [BUILDING.md](docs/BUILDING.md) for upstream build prerequisites; other platform instructions describe the original project, not a promise of fork support. Use the release's corresponding source revision when building.
+Clone this fork with its submodules. The Windows workflow builds both executables using CMake and Visual Studio 2022 and packages a ZIP. See [BUILDING.md](docs/BUILDING.md) for upstream build prerequisites; other platform instructions describe the original project, not a promise of fork support. See [the fork changelog](docs/FORK-CHANGELOG.md) for a summary of included changes. Use the release's corresponding source revision when building.
 
 ## Credits, support and license
 
