@@ -585,6 +585,8 @@ private:
     ThumbnailInput m_thumbInput;    // (m_workMutex until taken up, then the worker's)
     bool m_thumbRunning = false;    // the worker: a thumbnail's game is loaded in the core
     int m_thumbFrame = 0;
+    int m_thumbEndFrame = 0;
+    float m_thumbBestQuality = 0.0f;
     uint32_t m_thumbCrc = 0;
     TileColorPack m_thumbPack;
     ColorPackRenderer m_thumbRenderer;

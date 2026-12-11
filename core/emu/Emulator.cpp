@@ -1,5 +1,6 @@
 #include "emu/Emulator.h"
 #include "emu/ThumbnailRecipes.h"
+#include "emu/ThumbnailFraming.h"
 #include "emu/vbgo_tiletrack.h"
 #include "io/DataFolders.h"
 #include "io/Settings.h"
@@ -1928,6 +1929,8 @@ void Emulator::ThumbnailStep()
     // m_emuMutex; the tile tracker only for the last frames (the core runs
     // faster without it), and only those are colored.
     constexpr int kStepFrames = 6, kTrackedFrames = 24, kColoredFrames = 12;
+    constexpr int kExtraFrames = 180, kSampleInterval = 12;
+    constexpr float kWeakQuality = 0.24f, kGoodQuality = 0.33f;
     const ThumbnailInput &in = m_thumbInput;
     if (!m_thumbRunning)
     {
@@ -1946,6 +1949,8 @@ void Emulator::ThumbnailStep()
         m_thumbFrame = 0;
         m_thumbColored = false;
         m_thumbCrc = TileColorPack::Crc32(in.rom.data(), in.rom.size());
+        m_thumbEndFrame = ThumbnailRecipeFor(m_thumbCrc).frame;
+        m_thumbBestQuality = 0.0f;
         m_thumbPack.Clear();
         if (!in.pack.empty())
             m_thumbPack.Deserialize(in.pack);
@@ -1968,7 +1973,7 @@ void Emulator::ThumbnailStep()
     const ThumbnailRecipe &recipe = ThumbnailRecipeFor(m_thumbCrc);
     const bool colors = in.shadePalette >= 0 && (!m_thumbPack.Empty() || in.shadePalette == kAutoColors);
     g_audioMuted = true;
-    for (int k = 0; k < kStepFrames && m_thumbFrame < recipe.frame; ++k)
+    for (int k = 0; k < kStepFrames && m_thumbFrame < m_thumbEndFrame; ++k)
     {
         const int i = m_thumbFrame;
         const bool track = colors && i >= recipe.frame - kTrackedFrames;
@@ -1984,16 +1989,36 @@ void Emulator::ThumbnailStep()
         g_frameReady = false;
         retro_run();
         ++m_thumbFrame;
-        if (g_frameReady && m_thumbFrame > recipe.frame - kColoredFrames)
+        // Prefer the existing hand-tuned recipe, unless its screen is
+        // markedly worse than a nearby frame. Only inspect a few samples
+        // during the optional extension; no extra gameplay inputs.
+        const bool initial = m_thumbFrame <= recipe.frame && m_thumbFrame > recipe.frame-kColoredFrames;
+        const bool later = m_thumbFrame > recipe.frame && (m_thumbFrame-recipe.frame)%kSampleInterval==0;
+        if (g_frameReady && g_pendingFrame && (initial || later) &&
+            g_pendingWidth >= kPreviewWidth && g_pendingHeight >= kPreviewHeight)
         {
-            std::memcpy(m_thumbRaw.data(), g_pendingFrame, m_thumbRaw.size());
-            ColorThumbnailFrame();
+            const float quality = ThumbnailFraming::FrameQuality(static_cast<const uint8_t *>(g_pendingFrame),
+                                        kPreviewWidth,kPreviewHeight,static_cast<size_t>(kFbWidth)*4);
+            const bool recipePreferred = m_thumbFrame == recipe.frame &&
+                                         quality >= m_thumbBestQuality*0.85f;
+            const bool improved = later ? quality > m_thumbBestQuality*1.15f+0.012f
+                                        : quality > m_thumbBestQuality;
+            if (!m_thumbColored || recipePreferred || improved)
+            {
+                std::memcpy(m_thumbRaw.data(), g_pendingFrame, m_thumbRaw.size());
+                ColorThumbnailFrame();
+                m_thumbBestQuality = quality;
+            }
         }
         g_frameReady = false;
+        if (m_thumbFrame == recipe.frame && m_thumbBestQuality < kWeakQuality)
+            m_thumbEndFrame = recipe.frame+kExtraFrames;
+        if (later && m_thumbBestQuality >= kGoodQuality)
+            m_thumbEndFrame = m_thumbFrame;
     }
     g_inputOverride = -1;
     g_audioMuted = false;
-    if (m_thumbFrame < recipe.frame)
+    if (m_thumbFrame < m_thumbEndFrame)
         return;
 
     // The left picture, as RGB: the colored frame (B, G, R, A), or with no

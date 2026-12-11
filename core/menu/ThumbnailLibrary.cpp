@@ -1,6 +1,7 @@
 #include "menu/ThumbnailLibrary.h"
 
 #include "emu/ThumbnailRecipes.h"
+#include "emu/ThumbnailFraming.h"
 #include "emu/TileColorPack.h"
 #include "io/Settings.h"
 
@@ -21,7 +22,7 @@ namespace
     constexpr char kArchiveMagic[8] = {'V', 'B', 'C', 'T', 'H', 'U', 'M', '1'};
     // Part of every thumbnail's key: bump it when the thumbnails themselves
     // should change (how they're made or colored), to make them all again.
-    constexpr int kThumbnailFormat = 3; // refresh generated cards only
+    constexpr int kThumbnailFormat = 4; // refresh generated cards only
 
     // At most this many saved thumbnails decoded and uploaded per frame.
     constexpr int kDecodesPerFrame = 2;
@@ -138,59 +139,6 @@ namespace
                     dst[c] = static_cast<uint8_t>(std::clamp(v, 0.0f, 255.0f) + 0.5f);
                 }
             }
-        return out;
-    }
-
-    // Generated title screens are pixel art, not photographic covers.
-    // Trim only nearly black side margins, preserve all visible title
-    // content and use an intentional matte instead of enlarged blur.
-    std::vector<uint8_t> ComposeGeneratedCard(const uint8_t *rgb, int w, int h, uint32_t outW, uint32_t outH)
-    {
-        auto blankColumn = [&](int x)
-        {
-            for (int y = 0; y < h; ++y)
-            {
-                const auto *p = rgb + (static_cast<size_t>(y) * w + x) * 3;
-                if (std::max({p[0], p[1], p[2]}) > 12) return false;
-            }
-            return true;
-        };
-        int left = 0, right = w;
-        const int limit = w / 6;
-        while (left < limit && blankColumn(left)) ++left;
-        while (right > w-limit && blankColumn(right-1)) --right;
-        // Keep a small margin around the actual picture.
-        left = std::max(0, left-4); right = std::min(w, right+4);
-        const int cropW = right-left;
-        const float fit = std::min(static_cast<float>(outW)/cropW, static_cast<float>(outH)/h);
-        const int dw = std::max(1, static_cast<int>(cropW*fit+0.5f));
-        const int dh = std::max(1, static_cast<int>(h*fit+0.5f));
-        const int ox = (static_cast<int>(outW)-dw)/2, oy = (static_cast<int>(outH)-dh)/2;
-        std::vector<uint8_t> out(static_cast<size_t>(outW)*outH*3);
-        // Restrained dark graphite, consistent with the library background.
-        for (uint32_t y=0; y<outH; ++y)
-            for (uint32_t x=0; x<outW; ++x)
-            {
-                auto *p = &out[(static_cast<size_t>(y)*outW+x)*3];
-                p[0]=15; p[1]=16; p[2]=23;
-            }
-        for (int y=0; y<dh; ++y)
-            for (int x=0; x<dw; ++x)
-            {
-                const int sx = left+std::min(cropW-1, x*cropW/dw);
-                const int sy = std::min(h-1, y*h/dh);
-                const auto *src = rgb+(static_cast<size_t>(sy)*w+sx)*3;
-                auto *dst = &out[(static_cast<size_t>(y+oy)*outW+x+ox)*3];
-                std::memcpy(dst,src,3);
-            }
-        // Fine separators make remaining letterboxing look deliberate.
-        for (int y : {oy-1, oy+dh})
-            if (y >= 0 && y < static_cast<int>(outH))
-                for (int x=ox; x<ox+dw; ++x)
-                {
-                    auto *p = &out[(static_cast<size_t>(y)*outW+x)*3];
-                    p[0]=38; p[1]=39; p[2]=48;
-                }
         return out;
     }
 
@@ -882,7 +830,7 @@ const ThumbnailLibrary::Saved *ThumbnailLibrary::ShownFor(const std::string &nam
     }
     box = false;
     const auto title = m_saved.find(name);
-    return title == m_saved.end() || title->second.key.compare(0,3,"f3 ") != 0 ? nullptr : &title->second;
+    return title == m_saved.end() || title->second.key.compare(0,3,"f4 ") != 0 ? nullptr : &title->second;
 }
 
 namespace
@@ -1010,7 +958,7 @@ void ThumbnailLibrary::Update(bool allowed)
         Saved saved;
         saved.key = wasMaking ? m_makingKey : std::string();
         saved.hasPack = wasMaking && m_makingHasPack;
-        const auto square = ComposeGeneratedCard(rgb.data(), Emulator::kPreviewWidth, Emulator::kPreviewHeight, kWidth, kHeight);
+        const auto square = ThumbnailFraming::Compose(rgb.data(), Emulator::kPreviewWidth, Emulator::kPreviewHeight, kWidth, kHeight);
         saved.png = EncodePng(square, kWidth, kHeight);
         m_saved[name] = std::move(saved);
         m_archiveDirty = true;
