@@ -391,7 +391,9 @@ public:
     void Shutdown();
     // Saves cart SRAM now if the game changed it - when the app goes to the
     // background (a phone may close it there without a word).
-    void SaveRamNow();
+    bool SaveRamNow();
+    // A failed-write episode emits one notice; successful retry clears it.
+    bool TakeRamSaveWarning() { return m_ramSaveWarning.exchange(false); }
 
 private:
     // <m_romBaseName>.<ext><suffix>; suffix empty for uiSlot==0, else uiSlot.
@@ -448,8 +450,13 @@ private:
     // background: written on a thread of its own (a write through Android's
     // folder access takes 50-150 ms - a hitch on the render thread); a save
     // still being written then waits for the next check.
-    void SaveRam(bool background = false);
-    std::future<void> m_ramWrite;
+    bool SaveRam(bool background = false);
+    bool FinishRamWrite(bool wait);
+    void RamWriteResult(bool ok);
+    std::future<bool> m_ramWrite;
+    std::vector<uint8_t> m_pendingRam;
+    bool m_ramSaveFailed = false;
+    std::atomic<bool> m_ramSaveWarning{false};
     void LoadRam();
 
     UiRenderer *m_ui = nullptr;
@@ -573,7 +580,7 @@ private:
     void ThumbnailStep();
     // The game being played out of the core (its state and ROM kept) / back
     // in it, where it was. Both with m_emuMutex held.
-    void SetGameAside();
+    bool SetGameAside();
     void BringGameBack();
     // Colors the thumbnail's frame (m_thumbRaw) into m_thumbRgba, like
     // ColorFrame does the screen's.

@@ -377,6 +377,9 @@ void AppMenu::InitPages(UiRenderer &ui)
     // written where they now live.
     m_folderPage.beforeChange = [this](DataKind kind)
     {
+        // Finish writes using the old location before changing folder roots.
+        if ((kind == DataKind::Games || kind == DataKind::Saves) && m_resources.emulator &&
+            !m_resources.emulator->SaveRamNow()) return false;
         return (kind != DataKind::Games && kind != DataKind::Settings) ||
                !m_resources.thumbnails || m_resources.thumbnails->PrepareFolderChange();
     };
@@ -558,8 +561,8 @@ void AppMenu::Quit()
     if (!m_resources.platform || !m_resources.platform->CanQuit())
         return;
     // (the game's battery save now - the rest is written as on any close)
-    if (m_resources.emulator && m_resources.emulator->HasGame())
-        m_resources.emulator->SaveRamNow();
+    if (m_resources.emulator && m_resources.emulator->HasGame() && !m_resources.emulator->SaveRamNow())
+        return; // leave game open; user can fix storage and try again
     if (m_resources.settings)
         m_resources.settings->Save(*m_resources.platform);
     m_resources.platform->RequestQuit();
@@ -810,6 +813,8 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
     // RetroAchievements: its web requests, and its notices over the game.
     if (m_resources.emulator)
         m_resources.emulator->GetAchievements().Update(deltaSeconds, !m_open && m_resources.emulator->HasGame());
+    if (m_resources.emulator && m_resources.emulator->TakeRamSaveWarning())
+        ShowNotice("Storage", "Battery save failed", "Check Settings > Folders > Saves", UiIconId::Save, 6.0f);
     UpdateNotice(deltaSeconds);
 
     // (Close game / Quit asked: forgotten after a while, or with the sidebar left)

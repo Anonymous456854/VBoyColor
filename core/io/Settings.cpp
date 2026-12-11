@@ -85,7 +85,8 @@ void AppSettings::Save(Platform &platform) const
     const int version = kVersion;
     std::memcpy(bytes.data(), &version, sizeof(version));
     std::memcpy(bytes.data() + sizeof(version), this, sizeof(AppSettings));
-    platform.WriteRomsFile(platform.SettingsFileName(), true, bytes.data(), bytes.size());
+    if (!platform.WriteRomsFile(platform.SettingsFileName(), true, bytes.data(), bytes.size()))
+        std::fprintf(stderr, "[Settings] Could not save settings.\n");
 }
 
 bool AppSettings::Load(Platform &platform)

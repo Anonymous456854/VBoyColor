@@ -385,7 +385,7 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
         m_collector.Reset();
         // Must flush the outgoing ROM's SRAM before unloading - the core's
         // SRAM pointer isn't valid once the game is unloaded.
-        SaveRam();
+        if (!SaveRam()) return false; // keep unsaved progress in the live game
         retro_unload_game();
         m_romLoaded = false;
     }
@@ -466,7 +466,7 @@ bool Emulator::CloseGame()
     if (m_collecting) // (what was collected is saved as the game's sheets)
         LogLine("[Emulator] %s", SetCollectingUncolored(false).c_str());
     m_collector.Reset();
-    SaveRam(); // (before unloading - the core's SRAM pointer goes with the game)
+    if (!SaveRam()) return false; // don't unload a game whose SRAM couldn't be saved
     StopMovie();
     m_movieSession = false;
     g_movieCore = false;
@@ -1731,56 +1731,76 @@ bool Emulator::LoadStatePreview(int uiSlot, std::vector<uint8_t> &outRgba) const
     return true;
 }
 
-void Emulator::SaveRam(bool background)
+void Emulator::RamWriteResult(bool ok)
 {
-    // (aside: saved when it was set aside - the core holds another game now;
-    // a movie's: never - the player's own save stays as it was)
-    if (!m_romLoaded || m_gameAside || m_movieSession)
-        return;
-
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    const auto *data = static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    if (size == 0 || !data)
-        return; // this ROM has no battery-backed SRAM
-
-    if (m_ramWrite.valid())
+    if (!ok && !m_ramSaveFailed)
     {
-        if (background && m_ramWrite.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-            return; // (the last one is still being written: the next check)
-        m_ramWrite.get(); // (a save now lands after it)
+        m_ramSaveWarning = true;
+        LogLine("[Emulator] Battery save failed; original file retained where possible");
     }
-    std::vector<uint8_t> bytes(data, data + size);
+    m_ramSaveFailed = !ok;
+}
+
+bool Emulator::FinishRamWrite(bool wait)
+{
+    if (!m_ramWrite.valid()) return true;
+    if (!wait && m_ramWrite.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return false;
+    bool ok=false;
+    try { ok=m_ramWrite.get(); }
+    catch (...) { ok=false; }
+    if (ok) m_savedRam=std::move(m_pendingRam);
+    m_pendingRam.clear();
+    RamWriteResult(ok);
+    return true;
+}
+
+bool Emulator::SaveRam(bool background)
+{
+    if (!m_romLoaded || m_gameAside || m_movieSession) return true;
+    if (!FinishRamWrite(!background)) return false;
+    const size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    const auto *data=static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    if (!size || !data) return true;
+    if (!m_ramSaveFailed && m_savedRam.size()==size && std::memcmp(m_savedRam.data(),data,size)==0)
+        return true;
+    std::vector<uint8_t> bytes(data,data+size);
     if (background)
-        m_ramWrite = std::async(std::launch::async, [platform = m_platform, name = m_romBaseName + ".srm", bytes]()
-                                { platform->WriteRomsFile(name, false, bytes.data(), bytes.size()); });
-    else
-        m_platform->WriteRomsFile(m_romBaseName + ".srm", false, bytes.data(), bytes.size());
-    m_savedRam = std::move(bytes);
+    {
+        m_pendingRam=bytes;
+        try
+        {
+            m_ramWrite=std::async(std::launch::async,[platform=m_platform,name=m_romBaseName+".srm",bytes=std::move(bytes)]()
+            { return platform->WriteRomsFile(name,false,bytes.data(),bytes.size()); });
+            return true;
+        }
+        catch (...) { m_pendingRam.clear(); RamWriteResult(false); return false; }
+    }
+    const bool ok=m_platform->WriteRomsFile(m_romBaseName+".srm",false,bytes.data(),bytes.size());
+    if (ok) m_savedRam=std::move(bytes);
+    RamWriteResult(ok);
+    return ok;
 }
 
 void Emulator::FlushRamIfChanged(bool background)
 {
-    if (!m_romLoaded || m_gameAside || m_movieSession)
-        return;
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    const auto *data = static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    if (size == 0 || !data)
-        return;
-    if (m_savedRam.size() == size && std::memcmp(m_savedRam.data(), data, size) == 0)
-        return;
+    // Process the previous result before comparing the current SRAM.
+    // Failed snapshots are never recorded as saved; next interval retries.
     SaveRam(background);
 }
 
-void Emulator::SaveRamNow()
+bool Emulator::SaveRamNow()
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
-    FlushRamIfChanged();
+    BringGameBack();
+    return SaveRam();
 }
 
 void Emulator::LoadRam()
 {
     if (!m_romLoaded)
         return;
+    m_ramSaveFailed = false;
 
     const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
     void *data = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -1850,13 +1870,13 @@ void Emulator::StopThumbnails()
     m_thumbInput = ThumbnailInput{};
 }
 
-void Emulator::SetGameAside()
+bool Emulator::SetGameAside()
 {
     if (m_gameAside)
-        return;
+        return true;
     if (m_romLoaded)
     {
-        SaveRam();
+        if (!SaveRam()) return false;
         const size_t size = retro_serialize_size();
         m_asideState.resize(size);
         if (size == 0 || !retro_serialize(m_asideState.data(), size))
@@ -1864,6 +1884,7 @@ void Emulator::SetGameAside()
         retro_unload_game();
     }
     m_gameAside = true;
+    return true;
 }
 
 void Emulator::BringGameBack()
@@ -1931,7 +1952,11 @@ void Emulator::ThumbnailStep()
     const ThumbnailInput &in = m_thumbInput;
     if (!m_thumbRunning)
     {
-        SetGameAside();
+        if (!SetGameAside())
+        {
+            FinishThumbnail({}); // no busy retry loop while storage is unavailable
+            return;
+        }
         retro_game_info info{};
         info.path = in.name.c_str();
         info.data = in.rom.data();
@@ -2112,8 +2137,7 @@ void Emulator::Shutdown()
         std::fprintf(stderr, "[Emulator] %s\n", SetCollectingUncolored(false).c_str());
     if (m_romLoaded)
         SaveRam();
-    if (m_ramWrite.valid())
-        m_ramWrite.wait(); // (a save still being written)
+    FinishRamWrite(true);
     g_audioOutput = nullptr;
     m_audioOutput.Shutdown();
 }

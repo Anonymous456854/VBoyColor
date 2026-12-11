@@ -14,6 +14,8 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
+#include <limits>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +27,70 @@
 
 namespace
 {
+    // Stage the complete file in the same directory. Never truncate a
+    // valid destination before a successful write, flush and close.
+    bool AtomicWriteFile(const std::filesystem::path &path, const void *data, size_t size)
+    {
+        if (size && !data) return false;
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec) return false;
+#ifdef _WIN32
+        static std::atomic<unsigned long> sequence{0};
+        std::filesystem::path temp;
+        HANDLE file = INVALID_HANDLE_VALUE;
+        for (int attempt=0; attempt<32; ++attempt)
+        {
+            temp = path;
+            temp += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(sequence++);
+            file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file != INVALID_HANDLE_VALUE) break;
+            if (GetLastError()!=ERROR_FILE_EXISTS && GetLastError()!=ERROR_ALREADY_EXISTS) return false;
+        }
+        if (file == INVALID_HANDLE_VALUE) return false;
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        size_t at=0;
+        bool ok=true;
+        while (at<size)
+        {
+            const DWORD chunk=static_cast<DWORD>(std::min<size_t>(size-at, 1024u*1024u));
+            DWORD written=0;
+            if (!WriteFile(file,bytes+at,chunk,&written,nullptr) || written!=chunk)
+            { ok=false; break; }
+            at+=written;
+        }
+        LARGE_INTEGER actual{};
+        if (ok) ok=GetFileSizeEx(file,&actual) && actual.QuadPart>=0 &&
+                    static_cast<uint64_t>(actual.QuadPart)==size && FlushFileBuffers(file);
+        const bool closed=CloseHandle(file)!=0;
+        ok=ok && closed;
+        if (ok) ok=MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+        if (!ok) DeleteFileW(temp.c_str());
+        return ok;
+#else
+        // Desktop POSIX path: unique temp file, fsync, then same-directory
+        // rename. Native Android uses a different storage provider.
+        std::string pattern=path.string()+".tmp-XXXXXX";
+        int fd=mkstemp(pattern.data());
+        if (fd<0) return false;
+        const auto *bytes=static_cast<const uint8_t *>(data);
+        size_t at=0;
+        bool ok=true;
+        while (at<size)
+        {
+            const ssize_t n=write(fd,bytes+at,std::min<size_t>(size-at,1024u*1024u));
+            if (n<=0) { ok=false; break; }
+            at+=static_cast<size_t>(n);
+        }
+        if (ok) ok=fsync(fd)==0;
+        if (close(fd)!=0) ok=false;
+        if (ok) ok=std::rename(pattern.c_str(),path.c_str())==0;
+        if (!ok) unlink(pattern.c_str());
+        return ok;
+#endif
+    }
+
     std::string ToLower(std::string s)
     {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c)
@@ -202,14 +268,9 @@ std::string DesktopPlatform::PathFor(const std::string &fileName, bool inStatesD
 bool DesktopPlatform::WriteRomsFile(const std::string &fileName, bool inStatesDir, const void *data, size_t size)
 {
     const std::filesystem::path path = U8(PathFor(fileName, inStatesDir));
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-        return false;
-    out.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-    return static_cast<bool>(out);
+    const bool ok=AtomicWriteFile(path,data,size);
+    if (!ok) std::fprintf(stderr,"[Storage] Write failed: %s\n",fileName.c_str());
+    return ok;
 }
 
 std::vector<uint8_t> DesktopPlatform::ReadRomsFile(const std::string &fileName, bool inStatesDir)
@@ -283,9 +344,7 @@ bool DesktopPlatform::SaveFolders() const
     std::string text = "# VBoy Color's folders (Settings > Folders) - empty: the default place\n";
     for (int i = 0; i < kDataKindCount; ++i)
         text += std::string(kFolderKeys[i]) + "=" + m_folders[i] + "\n";
-    std::ofstream out(U8(m_appFolder) / kFoldersFile, std::ios::binary | std::ios::trunc);
-    out << text;
-    return static_cast<bool>(out);
+    return AtomicWriteFile(U8(m_appFolder) / kFoldersFile,text.data(),text.size());
 }
 
 std::string DesktopPlatform::DataFolderLabel(DataKind kind) const
