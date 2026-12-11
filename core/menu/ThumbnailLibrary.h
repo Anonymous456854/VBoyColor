@@ -59,6 +59,8 @@ public:
         Tag tag = Tag::None;
         int score = -1; // Unrated; 0..100 otherwise
         bool favorite = false;
+        std::string metadataId; // content fingerprint, independent of filename
+        bool identityChecked = false;
         bool failed = false;  // it couldn't be made
         UiImageHandle texture;
     };
@@ -107,6 +109,7 @@ public:
     // history, without changing the Library's saved sort choice.
     void SetRecentView(bool enabled);
     bool IsRecentView() const { return m_recentView; }
+    void EnsureMetadataIdentity(const std::string &name);
     void SetMetadata(const std::string &name, Tag tag, int score, bool favorite);
     bool MetadataSaveFailed() const { return m_metadataDirty; }
     // Only the games with a color pack. Which ones have one is known from
@@ -143,6 +146,8 @@ private:
     void LoadRecent();
     bool m_metadataDirty = false;
     bool m_metadataReadFailed = false;
+    bool m_metadataMigrationPending = false;
+    void ApplyMetadataIdentity(Game &game, const std::string &id);
     // Starts checking the next game waiting (see m_check): whether it has a
     // pack, and what its title screen would be made from.
     void CheckNext();
@@ -231,6 +236,7 @@ private:
         bool packOnly = false; // only whether it has a pack (CheckPackNext)
         bool read = false;     // its ROM could be read
         bool hasPack = false;
+        std::string identity;
         std::string key;       // what its title screen would be made from
         Emulator::ThumbnailInput input;
     };

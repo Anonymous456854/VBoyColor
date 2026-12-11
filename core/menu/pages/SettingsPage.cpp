@@ -157,6 +157,12 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             m_settings->Save(*m_platform);
         }, nullptr, nullptr, UiIconId::Mapping);
         controllers->toggle = [this]() { return m_settings && m_settings->vrHandControllersEnabled; };
+        auto laser = list->AddEntry("VR laser pointer", [this](MenuItem *)
+        {
+            m_settings->vrLaserPointerEnabled = !m_settings->vrLaserPointerEnabled;
+            m_settings->Save(*m_platform);
+        }, nullptr, nullptr, UiIconId::Mapping);
+        laser->toggle = [this]() { return m_settings && m_settings->vrLaserPointerEnabled; };
     }
     // The window app's hotkeys (and the painting tools' keys).
     if (resources.buttonMappingProfile == ButtonMappingProfile::Desktop)

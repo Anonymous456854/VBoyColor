@@ -99,6 +99,7 @@ DesktopPlatform::DesktopPlatform(const char *settingsFileName) : m_settingsFileN
         m_exePath = ToU8(exe);
 #endif
     LoadFolders();
+    MigrateLegacySaves();
     // What an update moved aside (the exe that was running then).
     for (std::filesystem::directory_iterator it(U8(m_appFolder), cwdEc), end; !cwdEc && it != end; it.increment(cwdEc))
     {
@@ -163,6 +164,34 @@ std::string DesktopPlatform::FolderOf(DataKind kind) const
     return *sub ? games + "/" + sub : games;
 }
 
+void DesktopPlatform::MigrateLegacySaves()
+{
+    // Custom save locations remain untouched. Only migrate legacy .srm
+    // files in the default games root, with no destructive overwrite.
+    if (!m_folders[static_cast<int>(DataKind::Saves)].empty()) return;
+    const auto root = U8(FolderOf(DataKind::Games));
+    const auto saves = U8(FolderOf(DataKind::Saves));
+    std::error_code ec;
+    if (!std::filesystem::is_directory(root, ec)) return;
+    std::filesystem::create_directories(saves, ec);
+    if (ec) return;
+    for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code fileEc;
+        if (!it->is_regular_file(fileEc) || ToLower(ToU8(it->path().extension())) != ".srm") continue;
+        const auto dest = saves / it->path().filename();
+        if (std::filesystem::exists(dest, fileEc) || fileEc) continue;
+        // copy_file with no overwrite also handles a race with the other
+        // Windows executable. Remove the old copy only after success.
+        if (std::filesystem::copy_file(it->path(), dest, std::filesystem::copy_options::none, fileEc))
+        {
+            std::filesystem::remove(it->path(), fileEc);
+            if (fileEc) std::fprintf(stderr, "[Saves] Migrated but retained original: %s\n", ToU8(it->path()).c_str());
+        }
+        else std::fprintf(stderr, "[Saves] Could not migrate %s; original retained.\n", ToU8(it->path()).c_str());
+    }
+}
+
 std::string DesktopPlatform::PathFor(const std::string &fileName, bool inStatesDir) const
 {
     const DataKind kind = DataKindOf(fileName, inStatesDir);
@@ -184,7 +213,17 @@ bool DesktopPlatform::WriteRomsFile(const std::string &fileName, bool inStatesDi
 
 std::vector<uint8_t> DesktopPlatform::ReadRomsFile(const std::string &fileName, bool inStatesDir)
 {
-    std::ifstream in(U8(PathFor(fileName, inStatesDir)), std::ios::binary);
+    const auto path = U8(PathFor(fileName, inStatesDir));
+    std::ifstream in(path, std::ios::binary);
+    if (!in && DataKindOf(fileName, inStatesDir) == DataKind::Saves && m_folders[static_cast<int>(DataKind::Saves)].empty())
+    {
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec) && !ec)
+        {
+            in.clear();
+            in.open(U8(FolderOf(DataKind::Games)) / U8(fileName), std::ios::binary);
+        }
+    }
     if (!in)
         return {};
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -193,7 +232,10 @@ std::vector<uint8_t> DesktopPlatform::ReadRomsFile(const std::string &fileName, 
 bool DesktopPlatform::RomsFileExists(const std::string &fileName, bool inStatesDir) const
 {
     std::error_code ec;
-    return std::filesystem::exists(U8(PathFor(fileName, inStatesDir)), ec) && !ec;
+    if (std::filesystem::exists(U8(PathFor(fileName, inStatesDir)), ec) && !ec) return true;
+    return !ec && DataKindOf(fileName, inStatesDir) == DataKind::Saves &&
+           m_folders[static_cast<int>(DataKind::Saves)].empty() &&
+           std::filesystem::exists(U8(FolderOf(DataKind::Games)) / U8(fileName), ec) && !ec;
 }
 
 std::vector<std::string> DesktopPlatform::ListRomsSubfolder(const std::string &subfolder) const
@@ -432,6 +474,7 @@ std::string DesktopPlatform::SetDataFolder(DataKind kind, const std::string &pat
         m_folders[k] = old;
         return "Couldn't save the choice next to VBoy Color - nothing changed";
     }
+    if (kind == DataKind::Games || kind == DataKind::Saves) MigrateLegacySaves();
     return Copied(copied, kind);
 }
 

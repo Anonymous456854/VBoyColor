@@ -868,7 +868,7 @@ void OpenXrApp::MenuQuadPose(XrPosef &pose, XrExtent2Df &size) const
 
 void OpenXrApp::UpdateMenuPointer(XrTime time)
 {
-    if ((m_settings.virtualBoyControllerMode && !m_settings.vrHandControllersEnabled) || !m_appMenu.IsOpen())
+    if (!m_settings.vrLaserPointerEnabled || (m_settings.virtualBoyControllerMode && !m_settings.vrHandControllersEnabled) || !m_appMenu.IsOpen())
     {
         // Clear stale laser selection and trigger edges when turned off.
         m_appMenu.SetPointer(false, 0.0f, 0.0f, false);
@@ -1010,6 +1010,11 @@ void OpenXrApp::RenderFrame()
         m_lastButtonStates[ButtonMapper::DeviceLeftTouch] = 0;
         m_lastButtonStates[ButtonMapper::DeviceRightTouch] = 0;
         m_appMenu.SetPointer(false, 0.0f, 0.0f, false);
+    }
+    if (!m_settings.vrLaserPointerEnabled)
+    {
+        m_appMenu.SetPointer(false, 0.0f, 0.0f, false);
+        m_lastTriggers[0] = m_lastTriggers[1] = false;
     }
     UpdateBatteryPercent(deltaSeconds);
 

@@ -112,6 +112,7 @@ private:
     std::string FolderOf(DataKind kind) const;
     std::string PathFor(const std::string &fileName, bool inStatesDir) const;
     void LoadFolders();
+    void MigrateLegacySaves();
     bool SaveFolders() const;
 
     const char *m_settingsFileName;

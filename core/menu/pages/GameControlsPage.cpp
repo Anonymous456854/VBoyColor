@@ -56,6 +56,7 @@ void GameControlsPage::Rebuild()
     m_tag = 0;
     m_score = -1;
     m_favorite = false;
+    if (m_res->thumbnails) m_res->thumbnails->EnsureMetadataIdentity(m_game);
     if (m_res->thumbnails)
         for (const auto &game : m_res->thumbnails->Games())
             if (game.rom.name == m_game)

@@ -21,7 +21,7 @@ namespace
     constexpr char kArchiveMagic[8] = {'V', 'B', 'C', 'T', 'H', 'U', 'M', '1'};
     // Part of every thumbnail's key: bump it when the thumbnails themselves
     // should change (how they're made or colored), to make them all again.
-    constexpr int kThumbnailFormat = 2; // invalidates old widescreen thumbnail cache
+    constexpr int kThumbnailFormat = 3; // refresh generated cards only
 
     // At most this many saved thumbnails decoded and uploaded per frame.
     constexpr int kDecodesPerFrame = 2;
@@ -139,6 +139,66 @@ namespace
                 }
             }
         return out;
+    }
+
+    // Generated title screens are pixel art, not photographic covers.
+    // Trim only nearly black side margins, preserve all visible title
+    // content and use an intentional matte instead of enlarged blur.
+    std::vector<uint8_t> ComposeGeneratedCard(const uint8_t *rgb, int w, int h, uint32_t outW, uint32_t outH)
+    {
+        auto blankColumn = [&](int x)
+        {
+            for (int y = 0; y < h; ++y)
+            {
+                const auto *p = rgb + (static_cast<size_t>(y) * w + x) * 3;
+                if (std::max({p[0], p[1], p[2]}) > 12) return false;
+            }
+            return true;
+        };
+        int left = 0, right = w;
+        const int limit = w / 6;
+        while (left < limit && blankColumn(left)) ++left;
+        while (right > w-limit && blankColumn(right-1)) --right;
+        // Keep a small margin around the actual picture.
+        left = std::max(0, left-4); right = std::min(w, right+4);
+        const int cropW = right-left;
+        const float fit = std::min(static_cast<float>(outW)/cropW, static_cast<float>(outH)/h);
+        const int dw = std::max(1, static_cast<int>(cropW*fit+0.5f));
+        const int dh = std::max(1, static_cast<int>(h*fit+0.5f));
+        const int ox = (static_cast<int>(outW)-dw)/2, oy = (static_cast<int>(outH)-dh)/2;
+        std::vector<uint8_t> out(static_cast<size_t>(outW)*outH*3);
+        // Restrained dark graphite, consistent with the library background.
+        for (uint32_t y=0; y<outH; ++y)
+            for (uint32_t x=0; x<outW; ++x)
+            {
+                auto *p = &out[(static_cast<size_t>(y)*outW+x)*3];
+                p[0]=15; p[1]=16; p[2]=23;
+            }
+        for (int y=0; y<dh; ++y)
+            for (int x=0; x<dw; ++x)
+            {
+                const int sx = left+std::min(cropW-1, x*cropW/dw);
+                const int sy = std::min(h-1, y*h/dh);
+                const auto *src = rgb+(static_cast<size_t>(sy)*w+sx)*3;
+                auto *dst = &out[(static_cast<size_t>(y+oy)*outW+x+ox)*3];
+                std::memcpy(dst,src,3);
+            }
+        // Fine separators make remaining letterboxing look deliberate.
+        for (int y : {oy-1, oy+dh})
+            if (y >= 0 && y < static_cast<int>(outH))
+                for (int x=ox; x<ox+dw; ++x)
+                {
+                    auto *p = &out[(static_cast<size_t>(y)*outW+x)*3];
+                    p[0]=38; p[1]=39; p[2]=48;
+                }
+        return out;
+    }
+
+    std::string RomIdentity(uint32_t crc, size_t size)
+    {
+        char key[64];
+        std::snprintf(key, sizeof(key), "id:%08x-%zu", crc, size);
+        return key;
     }
 
     std::vector<uint8_t> EncodePng(const std::vector<uint8_t> &rgb, uint32_t w, uint32_t h)
@@ -272,6 +332,7 @@ void ThumbnailLibrary::LoadRecent()
 void ThumbnailLibrary::LoadMetadata()
 {
     m_metadataDirty = false;
+    m_metadataMigrationPending = false;
     m_metadata.clear();
     const auto bytes = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
     // An existing file we could not read is not a blank metadata table.
@@ -317,11 +378,14 @@ bool ThumbnailLibrary::SaveMetadata()
     std::vector<std::string> names;
     for (const auto &item : m_metadata) names.push_back(item.first);
     std::sort(names.begin(), names.end());
-    std::string text = "# VBoy Color portable library metadata v2: ROM filename stem, tag, score (0..100 or blank), favorite (favorite or blank)\n";
+    // Keep unmatched legacy filename rows until their ROM is available.
+    std::string text = "# VBoy Color portable library metadata v3: id:CRC32-size (or unmigrated filename), tag, score (0..100 or blank), favorite\n";
     for (const std::string &name : names)
     {
         const Metadata &m = m_metadata.at(name);
-        if (m.tag == Tag::None && m.score < 0 && !m.favorite) continue;
+        // An empty identity row is intentional: clearing metadata must not
+        // let a remaining legacy alias restore an old rating later.
+        if (m.tag == Tag::None && m.score < 0 && !m.favorite && name.compare(0,3,"id:") != 0) continue;
         const char *tag = m.tag == Tag::None ? "" : TagLabel(m.tag);
         text += name + "\t" + tag + "\t";
         if (m.score >= 0) text += std::to_string(m.score);
@@ -329,22 +393,75 @@ bool ThumbnailLibrary::SaveMetadata()
         if (m.favorite) text += "favorite";
         text += "\n";
     }
+    // Preserve the original v1/v2 file before replacing it for the first
+    // time. Do not overwrite a pre-existing migration backup.
+    if (!m_platform->RomsFileExists("BoxArt/metadata-before-id.tsv", false))
+    {
+        const auto old = m_platform->ReadRomsFile("BoxArt/metadata.tsv", false);
+        const std::string oldText(old.begin(), old.end());
+        if (!old.empty() && oldText.find("metadata v3:") == std::string::npos &&
+            !m_platform->WriteRomsFile("BoxArt/metadata-before-id.tsv", false, old.data(), old.size()))
+        {
+            m_metadataDirty = true;
+            return false;
+        }
+    }
+    m_metadataMigrationPending = false;
     m_metadataDirty = !m_platform->WriteRomsFile("BoxArt/metadata.tsv", false, text.data(), text.size());
     if (m_metadataDirty) std::fprintf(stderr, "[Library] Could not save BoxArt/metadata.tsv; changes remain in memory.\n");
     return !m_metadataDirty;
 }
 
+void ThumbnailLibrary::ApplyMetadataIdentity(Game &game, const std::string &id)
+{
+    game.identityChecked = true;
+    game.metadataId = id;
+    const auto legacy = m_metadata.find(game.rom.name);
+    if (legacy != m_metadata.end())
+    {
+        const Metadata old = legacy->second;
+        m_metadata.erase(legacy);
+        // An already-migrated identity wins over a stale filename alias.
+        m_metadata.emplace(id, old);
+        m_metadataMigrationPending = true;
+    }
+    Metadata meta;
+    if (const auto found = m_metadata.find(id); found != m_metadata.end()) meta = found->second;
+    if (game.tag != meta.tag || game.score != meta.score || game.favorite != meta.favorite)
+        m_resort = true;
+    game.tag = meta.tag;
+    game.score = meta.score;
+    game.favorite = meta.favorite;
+}
+
+void ThumbnailLibrary::EnsureMetadataIdentity(const std::string &name)
+{
+    Game *game = Find(name);
+    if (!game || !game->metadataId.empty()) return;
+    // Only an explicit edit may need to read a ROM synchronously before
+    // the one-at-a-time background scan reaches it. Never on each frame.
+    const auto rom = m_platform->ReadRomFile(game->rom.fullPath);
+    if (!rom.empty())
+        ApplyMetadataIdentity(*game, RomIdentity(TileColorPack::Crc32(rom.data(), rom.size()), rom.size()));
+}
+
 void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite)
 {
     if (name.empty()) return;
+    EnsureMetadataIdentity(name);
+    Game *game = Find(name);
+    if (!game) return;
+    const std::string key = game->metadataId.empty() ? name : game->metadataId;
     score = std::clamp(score, -1, 100);
-    m_metadata[name] = {tag, score, favorite};
-    if (Game *game = Find(name))
-    {
-        game->tag = tag;
-        game->score = score;
-        game->favorite = favorite;
-    }
+    m_metadata[key] = {tag, score, favorite};
+    // Identical ROM dumps deliberately share metadata, regardless of name.
+    for (Game &entry : m_games)
+        if (entry.rom.name == name || (!game->metadataId.empty() && entry.metadataId == key))
+        {
+            entry.tag = tag;
+            entry.score = score;
+            entry.favorite = favorite;
+        }
     SaveMetadata();
     Sort();
 }
@@ -412,10 +529,9 @@ void ThumbnailLibrary::SetOnlyPacks(bool onlyPacks)
         return;
     m_onlyPacks = onlyPacks;
     m_packQueue.clear();
-    if (onlyPacks)
-        for (const Game &game : m_games)
-            if (!game.packChecked)
-                m_packQueue.push_back(game.rom.name);
+    for (const Game &game : m_games)
+        if (!game.identityChecked || (onlyPacks && !game.packChecked))
+            m_packQueue.push_back(game.rom.name);
     Sort();
 }
 
@@ -444,7 +560,7 @@ void ThumbnailLibrary::CheckPackNext()
         const std::string name = m_packQueue.front();
         m_packQueue.pop_front();
         Game *game = Find(name);
-        if (!game || game->packChecked)
+        if (!game || (game->identityChecked && game->packChecked))
             continue;
         m_checkIsPack = true;
         m_check = std::async(std::launch::async,
@@ -458,6 +574,7 @@ void ThumbnailLibrary::CheckPackNext()
                                      return checked;
                                  checked.read = true;
                                  const uint32_t crc = TileColorPack::Crc32(rom.data(), rom.size());
+                                 checked.identity = RomIdentity(crc, rom.size());
                                  checked.hasPack =
                                      !Emulator::FindPackBytes(*platform, name, crc, static_cast<uint32_t>(rom.size())).empty();
                                  return checked;
@@ -514,7 +631,7 @@ int ThumbnailLibrary::IndexOf(const std::string &name) const
 
 bool ThumbnailLibrary::PrepareFolderChange()
 {
-    if (m_metadataDirty && !SaveMetadata()) return false;
+    if ((m_metadataDirty || m_metadataMigrationPending) && !SaveMetadata()) return false;
     // Wait only during an explicit folder change, before paths are changed.
     // Never block the render loop on an in-flight archive during normal use.
     if (m_saving.valid() && !m_saving.get()) m_archiveDirty = true;
@@ -529,6 +646,7 @@ bool ThumbnailLibrary::PrepareFolderChange()
         }
     }
     if (m_check.valid()) FinishCheck(m_check.get());
+    if (m_metadataMigrationPending && !SaveMetadata()) return false;
     if (m_card.valid()) FinishCard();
     // Resume queued work if the folder chooser is cancelled or fails.
     if (m_toMake) Recheck(m_toMake->name);
@@ -646,8 +764,9 @@ void ThumbnailLibrary::Rescan()
     {
         m_decodeQueue.push_back(game.rom.name);
         m_checkQueue.push_back(game.rom.name);
-        if (m_onlyPacks && !game.packChecked)
-            m_packQueue.push_back(game.rom.name);
+        // Always identify ROMs, even when they have manual covers or the
+        // color-pack filter is off. Re-read on rescan to detect replacement.
+        m_packQueue.push_back(game.rom.name);
     }
     Sort();
     // Recycle GPU textures rather than allocating a new streaming image
@@ -915,7 +1034,7 @@ void ThumbnailLibrary::Update(bool allowed)
         Saved saved;
         saved.key = wasMaking ? m_makingKey : std::string();
         saved.hasPack = wasMaking && m_makingHasPack;
-        const auto square = ComposeBoxArt(rgb.data(), Emulator::kPreviewWidth, Emulator::kPreviewHeight, kWidth, kHeight);
+        const auto square = ComposeGeneratedCard(rgb.data(), Emulator::kPreviewWidth, Emulator::kPreviewHeight, kWidth, kHeight);
         saved.png = EncodePng(square, kWidth, kHeight);
         m_saved[name] = std::move(saved);
         m_archiveDirty = true;
@@ -999,12 +1118,17 @@ void ThumbnailLibrary::Update(bool allowed)
         }
         m_toMake.reset();
     }
-    if (allowed && !m_check.valid() && !m_toMake)
+    if (allowed && !m_check.valid())
     {
-        if (m_making.empty() && !m_checkQueue.empty())
+        // Identity checks do not wait for cover downloads or thumbnail jobs.
+        CheckPackNext();
+        if (!m_check.valid() && !m_toMake && m_making.empty() && !m_checkQueue.empty())
             CheckNext();
-        if (!m_check.valid())
-            CheckPackNext();
+    }
+    if (m_metadataMigrationPending && m_packQueue.empty() && !m_check.valid())
+    {
+        m_metadataMigrationPending = false; // do not hammer a failed write
+        SaveMetadata();
     }
     if (m_resort) // (a game's pack turned up or went: the shown games changed)
         Sort();
@@ -1056,6 +1180,7 @@ void ThumbnailLibrary::CheckNext()
             checked.read = true;
             const uint32_t crc = TileColorPack::Crc32(input.rom.data(), input.rom.size());
             const uint32_t size = static_cast<uint32_t>(input.rom.size());
+            checked.identity = RomIdentity(crc, input.rom.size());
             const ThumbnailRecipe &recipe = ThumbnailRecipeFor(crc);
             input.pack = Emulator::FindPackBytes(*platform, name, crc, size);
             checked.hasPack = !input.pack.empty();
@@ -1088,11 +1213,15 @@ void ThumbnailLibrary::FinishCheck(Checked checked)
     if (!checked.read)
     {
         if (checked.packOnly)
-            game->packChecked = true; // (as last known)
+        {
+            game->identityChecked = true;
+            game->packChecked = true;
+        } // (as last known)
         else
             game->failed = !game->ready;
         return;
     }
+    if (!checked.identity.empty()) ApplyMetadataIdentity(*game, checked.identity);
     SetHasPack(*game, checked.hasPack);
     if (checked.packOnly || WantsBoxArt(checked.name)) // (and it has it): no title screen needed
         return;

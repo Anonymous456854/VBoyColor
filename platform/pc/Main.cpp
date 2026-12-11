@@ -49,12 +49,13 @@ int main(int argc, char **argv)
         }
 
         settings.vrHandControllersEnabled = true;
+        settings.vrLaserPointerEnabled = true;
         settings.Save(platform);
         // Save() is best-effort. Read the VR-specific file back so the
         // recovery script never falsely reports success on write failure.
         AppSettings verified;
         if (!platform.RomsFileExists(platform.SettingsFileName(), true) ||
-            !verified.Load(platform) || !verified.vrHandControllersEnabled)
+            !verified.Load(platform) || !verified.vrHandControllersEnabled || !verified.vrLaserPointerEnabled)
         {
             std::fprintf(stderr, "ERROR: Could not save Quest controller recovery.\n");
             return 1;
