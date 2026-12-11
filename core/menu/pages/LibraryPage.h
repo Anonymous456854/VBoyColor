@@ -55,6 +55,7 @@ private:
     void ApplySearch(const std::string &query);
     void DrawSortMenu(UiRenderer &ui, float ox, float oy, float alpha);
     bool m_sortOpen = false;
+    bool m_vbSelectPending = false;
     bool m_sortPointerConsumed = false;
     int m_sortCursor = 0;
     void EditSelected();

@@ -824,6 +824,7 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
     if (m_resources.emulator && m_resources.emulator->TakeRamSaveWarning())
         ShowNotice("Storage", "Battery save failed", "Check Settings > Folders > Saves", UiIconId::Save, 6.0f);
     UpdateNotice(deltaSeconds);
+    m_saveConfirmationSeconds = m_open ? std::max(0.0f, m_saveConfirmationSeconds - deltaSeconds) : 0.0f;
 
     // (Close game / Quit asked: forgotten after a while, or with the sidebar left)
     if (m_confirmItem >= 0)
@@ -1203,6 +1204,14 @@ void AppMenu::RenderContent(UiRenderer &ui)
 
     DrawHints(ui);
     DrawSidebar(ui);
+    if (m_open && m_saveConfirmationSeconds > 0.0f)
+    {
+        constexpr float h = 12.0f;
+        const float x = kContentRight - m_saveConfirmationWidth, y = kContentBottom - h - 2.0f;
+        ui.DrawQuadRounded(x, y, m_saveConfirmationWidth, h, kMenuCardColor, 4.0f);
+        ui.DrawText(m_resources.captionFont, m_saveConfirmationText, x + 5.0f,
+                    TextY(ui, m_resources.captionFont, y + h / 2.0f), 1.0f, kMenuSelectionColor);
+    }
 
     // Where the laser points.
     if (m_pointer.present && m_pointer.drawDot)
@@ -1412,9 +1421,13 @@ bool AppMenu::RunHotkeyAction(HotkeyAction action)
         if (game)
         {
             const bool saved = emulator->SaveState(slot);
-            m_saveStatesPage.RefreshSavePreview();
-            ShowNotice("Save state", saved ? "Saved to slot " + std::to_string(slot) : "Couldn't save to slot " + std::to_string(slot),
-                       gameName, UiIconId::Save);
+            if (saved)
+            {
+                m_saveStatesPage.RefreshSavePreview();
+                ShowSaveConfirmation(slot);
+            }
+            else
+                ShowNotice("Save state", "Couldn't save to slot " + std::to_string(slot), gameName, UiIconId::Save);
         }
         return true;
     case HotkeyAction::LoadState:
@@ -1485,6 +1498,16 @@ void AppMenu::TakeScreenshot()
                    UiIconId::FlatScreen, 3.5f);
     else
         ShowNotice("Screenshot", "Saved", name, UiIconId::FlatScreen);
+}
+
+void AppMenu::ShowSaveConfirmation(int slot)
+{
+    if (!m_open || !m_ui)
+        return; // no success overlay while playing
+    m_saveConfirmationText = "Saved - Slot " + std::to_string(slot);
+    m_ui->EnsureGlyphsForText(m_resources.captionFont, m_saveConfirmationText);
+    m_saveConfirmationWidth = m_ui->GetTextWidth(m_resources.captionFont, m_saveConfirmationText) + 10.0f;
+    m_saveConfirmationSeconds = 2.0f;
 }
 
 void AppMenu::ShowNotice(const std::string &caption, const std::string &title, const std::string &text, UiIconId icon,

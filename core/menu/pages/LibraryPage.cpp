@@ -182,7 +182,11 @@ void LibraryPage::InvalidateGridLabels()
 
 void LibraryPage::SetFocused(bool focused)
 {
-    if (!focused) DismissOverlay();
+    if (!focused)
+    {
+        m_vbSelectPending = false;
+        DismissOverlay();
+    }
     MenuPage::SetFocused(focused);
 }
 
@@ -195,6 +199,7 @@ bool LibraryPage::DismissOverlay()
 
 void LibraryPage::OnShow()
 {
+    m_vbSelectPending = false;
     DismissOverlay();
     m_sortPointerConsumed = false;
     if (m_library)
@@ -233,15 +238,18 @@ void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float
     if (m_sortPointerConsumed)
     {
         m_sortPointerConsumed = false;
+        m_vbSelectPending = false;
         return;
     }
     if (!m_sortOpen && !m_recentView && m_grid && sortPressed)
     {
+        m_vbSelectPending = false;
         ToggleSort();
         return; // no simultaneous grid input on the opening frame
     }
     if (m_sortOpen)
     {
+        m_vbSelectPending = false;
         if (any(EmuButton_B) || sortPressed)
             DismissOverlay();
         else if (any(EmuButton_A))
@@ -255,14 +263,29 @@ void LibraryPage::Update(uint32_t *buttonState, uint32_t *lastButtonState, float
     }
     if (m_grid) m_grid->RefreshLabels(); // async metadata/filter sorting may have changed indices
     MenuPage::Update(buttonState, lastButtonState, deltaSeconds);
-    if (m_sortOpen) return;
-    if (!m_grid || !m_grid->Selected || !m_grid->onOptions)
+    if (m_sortOpen || !m_grid || !m_grid->Selected || !m_grid->onOptions)
+    {
+        m_vbSelectPending = false;
         return;
-    using namespace ButtonMapper;
-    const bool vbMode = !m_settings || m_settings->virtualBoyControllerMode;
-    const bool vbSelect = vbMode &&
-                          (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]) &&
-                          !(lastButtonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]);
+    }
+    const bool vbMode = vb;
+    const bool selectDown = (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]) != 0;
+    const bool selectWasDown = (lastButtonState[DeviceGamepad] & ButtonMapping[EmuButton_Back]) != 0;
+    const bool startDown = (buttonState[DeviceGamepad] & ButtonMapping[EmuButton_Enter]) != 0;
+    const bool startWasDown = (lastButtonState[DeviceGamepad] & ButtonMapping[EmuButton_Enter]) != 0;
+    bool vbSelect = false;
+    // Start at any point cancels the pending Edit. The platforms mask
+    // both current and previous chord bits, so a masked chord cannot
+    // masquerade as a real Select-only release.
+    if (!vbMode || startDown || startWasDown)
+        m_vbSelectPending = false;
+    else if (selectDown && !selectWasDown)
+        m_vbSelectPending = true;
+    else if (!selectDown)
+    {
+        vbSelect = m_vbSelectPending && selectWasDown;
+        m_vbSelectPending = false;
+    }
     // In standard mode L3 means the left thumbstick click, on Quest or
     // a normal XInput pad. In VB mode its real Select button is labeled SEL.
     // The existing long Quest stick-click menu shortcut stays unchanged.
@@ -425,12 +448,11 @@ void LibraryPage::Draw(UiRenderer &ui, int transitionDirX, int transitionDirY, f
     {
         const float x=(ShowsArChip()?kArX:kFilterX)-4.0f-kSearchW+ox, y=kChipY+oy;
         const bool active=m_library && !m_library->Search().empty();
-        const auto ink=WithAlpha(active?kMenuSelectionColor:kMenuDimTextColor,a);
         ui.DrawQuadRounded(x,y,kSearchW,kChipH,WithAlpha(kMenuCardColor,a),kChipH/2);
-        ui.DrawQuadRounded(x+4,y+2,6.4f,6.4f,ink,3.2f);
-        ui.DrawQuadRounded(x+5.1f,y+3.1f,4.2f,4.2f,WithAlpha(kMenuCardColor,a),2.1f);
-        ui.DrawQuadRounded(x+9,y+8,3.0f,1.3f,ink,0.65f);
-        ui.DrawQuadRounded(x+10.5f,y+9,1.5f,1.5f,ink,0.75f);
+        constexpr float iconSize = 10.0f;
+        if (m_resources->icons)
+            m_resources->icons->Draw(ui, kIconSearch, x+(kSearchW-iconSize)/2.0f,
+                y+(kChipH-iconSize)/2.0f, iconSize, a, active?kMenuSelectionColor:kMenuDimTextColor);
     }
     // AR: the room around the screen (passthrough) - a headset icon whose
     // lenses light up, and "AR".

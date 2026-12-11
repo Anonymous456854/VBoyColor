@@ -11,6 +11,7 @@ class Platform;
 inline constexpr UiIconId kIconSupportCup = static_cast<UiIconId>(static_cast<int>(UiIconId::Count) + 1);
 inline constexpr UiIconId kIconVirtualBoyController = static_cast<UiIconId>(static_cast<int>(UiIconId::Count) + 2);
 inline constexpr UiIconId kIconFavoriteStar = static_cast<UiIconId>(static_cast<int>(UiIconId::Count) + 3);
+inline constexpr UiIconId kIconSearch = static_cast<UiIconId>(static_cast<int>(UiIconId::Count) + 4);
 
 // Loads the scale-specific packed icon atlases built by
 // tools/pack_icon_atlas.py and draws individual icons via one shared UV grid.

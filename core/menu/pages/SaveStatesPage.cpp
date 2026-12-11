@@ -31,8 +31,12 @@ void SaveStatesPage::Init(UiRenderer &ui, const UiMenuResources &resources)
                                      {
                                          const bool ok=m_emulator->SaveState(m_saveSlot);
                                          if (ok) RefreshSavePreview();
-                                         if (appMenu) appMenu->ShowNotice("Save state", ok ? "Saved" : "Save failed",
-                                             "Slot " + std::to_string(m_saveSlot), UiIconId::Save, 3.0f);
+                                         if (appMenu)
+                                         {
+                                             if (ok) appMenu->ShowSaveConfirmation(m_saveSlot);
+                                             else appMenu->ShowNotice("Save state", "Save failed",
+                                                 "Slot " + std::to_string(m_saveSlot), UiIconId::Save, 3.0f);
+                                         }
                                      }
                                  },
                                  nullptr, nullptr, UiIconId::Save);

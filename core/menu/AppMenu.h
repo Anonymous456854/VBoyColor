@@ -147,11 +147,11 @@ public:
             m_currentPage->OnShow();
         m_open = true;
     }
-    void Hide() { m_open = false; }
+    void Hide() { m_open = false; m_saveConfirmationSeconds = 0.0f; }
     void ToggleOpen()
     {
         if (m_open)
-            m_open = false;
+            Hide();
         else
             Show();
     }
@@ -197,6 +197,8 @@ public:
     // menu - one showing already is replaced (an achievement's waits).
     void ShowNotice(const std::string &caption, const std::string &title, const std::string &text, UiIconId icon,
                     float seconds = 2.5f);
+    // Successful state saves are a quiet, menu-only confirmation.
+    void ShowSaveConfirmation(int slot);
 
 private:
     class Sidebar;
@@ -337,6 +339,9 @@ private:
     std::deque<AppNotice> m_appNotices;
     bool m_noticeQuickIn = false;
     UiImageHandle m_noticeTexture;
+    std::string m_saveConfirmationText;
+    float m_saveConfirmationSeconds = 0.0f;
+    float m_saveConfirmationWidth = 0.0f;
     float m_menuScale = kMenuScale; // see SetMenuScale
     std::string m_versionLine1, m_versionLine2;
 
