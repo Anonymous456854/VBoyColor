@@ -181,14 +181,15 @@ void DesktopPlatform::MigrateLegacySaves()
         if (!it->is_regular_file(fileEc) || ToLower(ToU8(it->path().extension())) != ".srm") continue;
         const auto dest = saves / it->path().filename();
         if (std::filesystem::exists(dest, fileEc) || fileEc) continue;
-        // copy_file with no overwrite also handles a race with the other
-        // Windows executable. Remove the old copy only after success.
+        // Move on the same filesystem. On Windows MoveFileW refuses
+        // existing destinations atomically, including a second app racing.
+#if defined(_WIN32)
+        if (!MoveFileW(it->path().c_str(), dest.c_str()))
+            std::fprintf(stderr, "[Saves] Could not migrate %s; original retained.\n", ToU8(it->path()).c_str());
+#else
         if (std::filesystem::copy_file(it->path(), dest, std::filesystem::copy_options::none, fileEc))
-        {
             std::filesystem::remove(it->path(), fileEc);
-            if (fileEc) std::fprintf(stderr, "[Saves] Migrated but retained original: %s\n", ToU8(it->path()).c_str());
-        }
-        else std::fprintf(stderr, "[Saves] Could not migrate %s; original retained.\n", ToU8(it->path()).c_str());
+#endif
     }
 }
 

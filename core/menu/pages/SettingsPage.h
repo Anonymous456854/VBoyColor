@@ -40,6 +40,8 @@ public:
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;
 
 private:
+    std::shared_ptr<MenuList::Entry> m_vrControllersEntry;
+    void RefreshVrControllerLabel();
     void RequestControllerMode();
     void FinishControllerWarning(bool yes);
     bool m_controllerWarning = false;

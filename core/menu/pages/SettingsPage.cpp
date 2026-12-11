@@ -146,23 +146,14 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
     // disabled, hand-controller pointer and navigation input is suppressed.
     if (resources.buttonMappingProfile == ButtonMappingProfile::Vr)
     {
-        auto controllers = list->AddEntry("VR hand controllers", [this](MenuItem *)
+        m_vrControllersEntry = list->AddEntry("VR hand controllers", [this](MenuItem *)
         {
-            // In standard mode the Quest controllers must remain available,
-            // even if the user tries to disable them here.
-            if (!m_settings->virtualBoyControllerMode)
-                m_settings->vrHandControllersEnabled = true;
-            else
-                m_settings->vrHandControllersEnabled = !m_settings->vrHandControllersEnabled;
+            // Standard mode keeps buttons/sticks; this toggle controls only
+            // the laser there. VB mode retains full Touch input suppression.
+            m_settings->vrHandControllersEnabled = !m_settings->vrHandControllersEnabled;
             m_settings->Save(*m_platform);
         }, nullptr, nullptr, UiIconId::Mapping);
-        controllers->toggle = [this]() { return m_settings && m_settings->vrHandControllersEnabled; };
-        auto laser = list->AddEntry("VR laser pointer", [this](MenuItem *)
-        {
-            m_settings->vrLaserPointerEnabled = !m_settings->vrLaserPointerEnabled;
-            m_settings->Save(*m_platform);
-        }, nullptr, nullptr, UiIconId::Mapping);
-        laser->toggle = [this]() { return m_settings && m_settings->vrLaserPointerEnabled; };
+        m_vrControllersEntry->toggle = [this]() { return m_settings && m_settings->vrHandControllersEnabled; };
     }
     // The window app's hotkeys (and the painting tools' keys).
     if (resources.buttonMappingProfile == ButtonMappingProfile::Desktop)
@@ -522,12 +513,17 @@ void SettingsPage::RequestChangeRomsFolder()
         m_changeRomsFolderEntry->SetText("Folder cleared - restart the app!");
 }
 
+void SettingsPage::RefreshVrControllerLabel()
+{
+    if (m_vrControllersEntry && m_settings)
+        m_vrControllersEntry->SetText(m_settings->virtualBoyControllerMode ? "VR hand controllers" : "VR laser pointer");
+}
+
 void SettingsPage::RequestControllerMode()
 {
     if (m_settings->virtualBoyControllerMode)
     {
         m_settings->virtualBoyControllerMode = false;
-        m_settings->vrHandControllersEnabled = true;
     }
     else if (!m_settings->virtualBoyModeWarningAccepted)
     {
@@ -537,6 +533,7 @@ void SettingsPage::RequestControllerMode()
     }
     else
         m_settings->virtualBoyControllerMode = true;
+    RefreshVrControllerLabel();
     m_settings->Save(*m_platform);
 }
 
@@ -548,6 +545,7 @@ void SettingsPage::FinishControllerWarning(bool yes)
     {
         m_settings->virtualBoyModeWarningAccepted = true;
         m_settings->virtualBoyControllerMode = true;
+        RefreshVrControllerLabel();
         m_settings->Save(*m_platform);
     }
 }
@@ -632,6 +630,7 @@ void SettingsPage::RefreshLabels(bool save)
     if (!m_settings)
         return;
 
+    RefreshVrControllerLabel();
     // The Palette row draws the actual colors via DrawColorPreview instead
     // of a selected-index number (see AddEntry's accessoryDraw above).
     static constexpr const char *kModeNames[kColorModeCount] = {"Tint", "Gradient", "Multicolor", "Auto"};

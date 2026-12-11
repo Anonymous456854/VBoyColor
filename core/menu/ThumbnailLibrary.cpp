@@ -427,11 +427,15 @@ void ThumbnailLibrary::ApplyMetadataIdentity(Game &game, const std::string &id)
     }
     Metadata meta;
     if (const auto found = m_metadata.find(id); found != m_metadata.end()) meta = found->second;
-    if (game.tag != meta.tag || game.score != meta.score || game.favorite != meta.favorite)
-        m_resort = true;
-    game.tag = meta.tag;
-    game.score = meta.score;
-    game.favorite = meta.favorite;
+    for (Game &entry : m_games)
+        if (entry.metadataId == id)
+        {
+            if (entry.tag != meta.tag || entry.score != meta.score || entry.favorite != meta.favorite)
+                m_resort = true;
+            entry.tag = meta.tag;
+            entry.score = meta.score;
+            entry.favorite = meta.favorite;
+        }
 }
 
 void ThumbnailLibrary::EnsureMetadataIdentity(const std::string &name)
@@ -442,7 +446,10 @@ void ThumbnailLibrary::EnsureMetadataIdentity(const std::string &name)
     // the one-at-a-time background scan reaches it. Never on each frame.
     const auto rom = m_platform->ReadRomFile(game->rom.fullPath);
     if (!rom.empty())
+    {
         ApplyMetadataIdentity(*game, RomIdentity(TileColorPack::Crc32(rom.data(), rom.size()), rom.size()));
+        if (m_metadataMigrationPending) SaveMetadata();
+    }
 }
 
 void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite)
@@ -906,7 +913,7 @@ const ThumbnailLibrary::Saved *ThumbnailLibrary::ShownFor(const std::string &nam
     }
     box = false;
     const auto title = m_saved.find(name);
-    return title == m_saved.end() ? nullptr : &title->second;
+    return title == m_saved.end() || title->second.key.compare(0,3,"f3 ") != 0 ? nullptr : &title->second;
 }
 
 namespace
@@ -1024,7 +1031,7 @@ void ThumbnailLibrary::Update(bool allowed)
         const bool wasMaking = name == m_making;
         if (wasMaking)
             m_making.clear();
-        if (!game) continue; // ROM removed while the worker was running
+        if (!game || !wasMaking) continue; // stale or removed worker result
         if (rgb.size() != static_cast<size_t>(Emulator::kPreviewWidth) * Emulator::kPreviewHeight * 3)
         {
             if (game)
@@ -1125,7 +1132,7 @@ void ThumbnailLibrary::Update(bool allowed)
         if (!m_check.valid() && !m_toMake && m_making.empty() && !m_checkQueue.empty())
             CheckNext();
     }
-    if (m_metadataMigrationPending && m_packQueue.empty() && !m_check.valid())
+    if (m_metadataMigrationPending && m_packQueue.empty() && (!m_check.valid() || !m_checkIsPack))
     {
         m_metadataMigrationPending = false; // do not hammer a failed write
         SaveMetadata();

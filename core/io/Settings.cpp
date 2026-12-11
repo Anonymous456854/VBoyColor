@@ -63,8 +63,6 @@ namespace
             return offsetof(AppSettings, librarySortMode);
         case 30:
             return offsetof(AppSettings, virtualBoyModeWarningAccepted);
-        case 31:
-            return offsetof(AppSettings, vrLaserPointerEnabled);
         default:
             return 0;
         }
