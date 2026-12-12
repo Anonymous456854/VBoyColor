@@ -55,6 +55,18 @@ namespace
             return offsetof(AppSettings, unused26);
         case 26:
             return offsetof(AppSettings, gpuChoice);
+        case 27:
+            return offsetof(AppSettings, vrHandControllersEnabled);
+        case 28:
+            return offsetof(AppSettings, virtualBoyControllerMode);
+        case 29:
+            return offsetof(AppSettings, librarySortMode);
+        case 30:
+            return offsetof(AppSettings, virtualBoyModeWarningAccepted);
+        case 31:
+            return offsetof(AppSettings, inactiveVbButtons);
+        case 32:
+            return offsetof(AppSettings, clockSize);
         default:
             return 0;
         }
@@ -71,13 +83,50 @@ namespace
     }
 } // namespace
 
+void AppSettings::InitializeControllerProfiles()
+{
+    if (controllerProfilesInitialized)
+        return;
+    // In v31 standard mode actually played with a separate default map,
+    // while the editor wrote the shared custom (VB) map. Preserve that map
+    // for VB mode and start standard mode with its actual previous defaults.
+    if (!virtualBoyControllerMode)
+        for (int i = 0; i < 16; ++i)
+        {
+            inactiveVbButtons[i] = vbButtons[i];
+            vbButtons[i] = {};
+        }
+    // Old hotkeys were shared; keep the user's existing choices in both
+    // profiles as a starting point rather than silently discarding them.
+    for (int i = 0; i < kHotkeySlots; ++i)
+        inactiveHotkeys[i] = hotkeys[i];
+    inactiveHotkeysSet = hotkeysSet;
+    inactivePaintingTools = paintingTools;
+    controllerProfilesInitialized = true;
+}
+
+void AppSettings::SetControllerMode(bool enabled)
+{
+    if (enabled == virtualBoyControllerMode)
+        return;
+    InitializeControllerProfiles();
+    for (int i = 0; i < 16; ++i)
+        std::swap(vbButtons[i], inactiveVbButtons[i]);
+    for (int i = 0; i < kHotkeySlots; ++i)
+        std::swap(hotkeys[i], inactiveHotkeys[i]);
+    std::swap(hotkeysSet, inactiveHotkeysSet);
+    std::swap(paintingTools, inactivePaintingTools);
+    virtualBoyControllerMode = enabled;
+}
+
 void AppSettings::Save(Platform &platform) const
 {
     std::vector<uint8_t> bytes(sizeof(int) + sizeof(AppSettings));
     const int version = kVersion;
     std::memcpy(bytes.data(), &version, sizeof(version));
     std::memcpy(bytes.data() + sizeof(version), this, sizeof(AppSettings));
-    platform.WriteRomsFile(platform.SettingsFileName(), true, bytes.data(), bytes.size());
+    if (!platform.WriteRomsFile(platform.SettingsFileName(), true, bytes.data(), bytes.size()))
+        std::fprintf(stderr, "[Settings] Could not save settings.\n");
 }
 
 bool AppSettings::Load(Platform &platform)
@@ -94,6 +143,8 @@ bool AppSettings::Load(Platform &platform)
         if (!shared.LoadFile(platform, kSettingsFileName))
             return false;
         for (ButtonMapper::MappedButtons &buttons : shared.vbButtons)
+            buttons = {};
+        for (ButtonMapper::MappedButtons &buttons : shared.inactiveVbButtons)
             buttons = {};
         *this = shared;
         return true;
@@ -124,6 +175,14 @@ bool AppSettings::LoadBytes(const std::vector<uint8_t> &bytes)
         // The LED look became the default in 18 - Sharp was just the old one.
         if (version < 18 && migrated.screenLook == static_cast<int>(ScreenLook::Sharp))
             migrated.screenLook = static_cast<int>(ScreenLook::Led);
+        // Upgrade the old two-choice A-Z/Recent setting without resetting
+        // any existing bindings, color modes, or Quest-controller options.
+        if (version < 30)
+            migrated.librarySortMode = migrated.librarySortRecent ? 1 : 0;
+        // Preserve existing explicit mode selections. Before v29 the fork
+        // used the GPA behavior unconditionally; retain that for upgrades.
+        if (version < 29)
+            migrated.virtualBoyControllerMode = true;
         *this = migrated;
         return true;
     }

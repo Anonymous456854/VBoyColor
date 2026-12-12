@@ -824,7 +824,9 @@ void UiRenderer::DrawText(UiFontHandle fontHandle, const std::string &text, floa
 
         // Pixel-grid snapping happens centrally in DrawUnitQuad.
         const float xpos = cursorX + ch.bearingX * scale;
-        const float ypos = y + f.offsetY - ch.bearingY;
+        // Scale the vertical bearing along with glyph dimensions and advance.
+        // Otherwise scaled text has inconsistent baselines across glyphs.
+        const float ypos = y + (f.offsetY - ch.bearingY) * scale;
         const float cw = ch.width * scale;
         const float ch_h = ch.height * scale;
 

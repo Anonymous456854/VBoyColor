@@ -25,12 +25,18 @@ void SaveStatesPage::Init(UiRenderer &ui, const UiMenuResources &resources)
     m_saveSlotEntry = list->AddEntry("Slot", [this](MenuItem *) { ChangeSaveSlot(1); }, // Select acts like Right - advance the slot
                                      [this](MenuItem *) { ChangeSaveSlot(-1); }, [this](MenuItem *) { ChangeSaveSlot(1); },
                                      UiIconId::SaveSlot);
-    m_saveEntry = list->AddEntry("Save", [this](MenuItem *)
+    m_saveEntry = list->AddEntry("Save", [this, appMenu](MenuItem *)
                                  {
                                      if (m_emulator)
                                      {
-                                         m_emulator->SaveState(m_saveSlot);
-                                         RefreshSavePreview();
+                                         const bool ok=m_emulator->SaveState(m_saveSlot);
+                                         if (ok) RefreshSavePreview();
+                                         if (appMenu)
+                                         {
+                                             if (ok) appMenu->ShowSaveConfirmation(m_saveSlot);
+                                             else appMenu->ShowNotice("Save state", "Save failed",
+                                                 "Slot " + std::to_string(m_saveSlot), UiIconId::Save, 3.0f);
+                                         }
                                      }
                                  },
                                  nullptr, nullptr, UiIconId::Save);
@@ -38,9 +44,9 @@ void SaveStatesPage::Init(UiRenderer &ui, const UiMenuResources &resources)
                                  {
                                      if (!m_emulator || !m_emulator->SaveStateExists(m_saveSlot))
                                          return; // nothing to load in this slot - do nothing rather than load garbage
-                                     m_emulator->LoadState(m_saveSlot);
-                                     if (appMenu)
-                                         appMenu->Hide(); // nothing left to do in the menu once a state is loaded - back to gameplay
+                                     if (m_emulator->LoadState(m_saveSlot))
+                                     { if (appMenu) appMenu->Hide(); }
+                                     else if (appMenu) appMenu->ShowNotice("Save state", "Load failed", "Slot " + std::to_string(m_saveSlot), UiIconId::Load, 3.0f); // nothing left to do in the menu once a state is loaded - back to gameplay
                                  },
                                  nullptr, nullptr, UiIconId::Load);
 

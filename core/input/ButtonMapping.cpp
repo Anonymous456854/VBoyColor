@@ -4,6 +4,14 @@
 
 namespace ButtonMapper
 {
+namespace
+{
+    bool g_gpaAdapterActive = false;
+}
+
+void SetGpaAdapterActive(bool active) { g_gpaAdapterActive = active; }
+bool IsGpaAdapterActive() { return g_gpaAdapterActive; }
+
 
 uint32_t TranslateToVBBitmask(const uint32_t buttonStates[3], const MappedButtons (&vbButtons)[16])
 {
@@ -16,7 +24,8 @@ uint32_t TranslateToVBBitmask(const uint32_t buttonStates[3], const MappedButton
         {
             if (!binding.IsSet)
                 continue;
-            if (binding.InputDevice < 0 || binding.InputDevice > 2)
+            if (binding.InputDevice < 0 || binding.InputDevice > 2 ||
+                binding.ButtonIndex < 0 || binding.ButtonIndex >= EmuButtonCount)
                 continue;
             if (buttonStates[binding.InputDevice] & ButtonMapping[binding.ButtonIndex])
             {

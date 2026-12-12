@@ -7,21 +7,23 @@
 
 namespace
 {
-    std::string FileOf(const std::string &game) { return game + ".buttons"; }
+    // Keep legacy overrides in VB mode; standard has a distinct extension.
+    std::string FileOf(const std::string &game, bool vbMode) { return game + (vbMode ? ".buttons" : ".standard-buttons"); }
     constexpr const char *kHeader = "vboycolor-buttons";
 } // namespace
 
-void GameControls::SetGame(Platform &platform, const std::string &game)
+void GameControls::SetGame(Platform &platform, const std::string &game, bool vbMode)
 {
-    if (game == m_game)
+    if (game == m_game && vbMode == m_vbMode)
         return;
     m_game = game;
-    m_has = !game.empty() && Load(platform, game, m_buttons);
+    m_vbMode = vbMode;
+    m_has = !game.empty() && Load(platform, game, m_buttons, m_vbMode);
 }
 
 void GameControls::Reload(Platform &platform)
 {
-    m_has = !m_game.empty() && Load(platform, m_game, m_buttons);
+    m_has = !m_game.empty() && Load(platform, m_game, m_buttons, m_vbMode);
 }
 
 const GameControls::Mapping &GameControls::Buttons(const AppSettings &settings) const
@@ -32,9 +34,9 @@ const GameControls::Mapping &GameControls::Buttons(const AppSettings &settings) 
     return settings.vbButtons;
 }
 
-bool GameControls::Load(Platform &platform, const std::string &game, ButtonMapper::MappedButtons out[16])
+bool GameControls::Load(Platform &platform, const std::string &game, ButtonMapper::MappedButtons out[16], bool vbMode)
 {
-    const std::vector<uint8_t> bytes = platform.ReadRomsFile(FileOf(game), true);
+    const std::vector<uint8_t> bytes = platform.ReadRomsFile(FileOf(game, vbMode), true);
     std::istringstream in(std::string(bytes.begin(), bytes.end()));
     std::string word;
     int version = 0;
@@ -49,7 +51,7 @@ bool GameControls::Load(Platform &platform, const std::string &game, ButtonMappe
     return true;
 }
 
-void GameControls::Save(Platform &platform, const std::string &game, const ButtonMapper::MappedButtons in[16])
+void GameControls::Save(Platform &platform, const std::string &game, const ButtonMapper::MappedButtons in[16], bool vbMode)
 {
     std::string text = std::string(kHeader) + " 1\n";
     char line[64];
@@ -61,12 +63,12 @@ void GameControls::Save(Platform &platform, const std::string &game, const Butto
                           b.IsSet ? b.ButtonIndex : 0);
             text += line;
         }
-    platform.WriteRomsFile(FileOf(game), true, text.data(), text.size());
+    platform.WriteRomsFile(FileOf(game, vbMode), true, text.data(), text.size());
 }
 
-void GameControls::Forget(Platform &platform, const std::string &game)
+void GameControls::Forget(Platform &platform, const std::string &game, bool vbMode)
 {
     // (no deleting through every platform's folder access: a file without the header is "none")
     const char none[] = "none\n";
-    platform.WriteRomsFile(FileOf(game), true, none, sizeof(none) - 1);
+    platform.WriteRomsFile(FileOf(game, vbMode), true, none, sizeof(none) - 1);
 }

@@ -4,7 +4,7 @@
 
 // Settings > Folders: the four kinds of files VBoy Color keeps, each in a
 // folder the player can choose. By default they all live in the games folder
-// as before: in-game saves (.srm) next to the ROMs, save states, settings
+// in-game saves (.srm) in its Saves subfolder, save states, settings
 // and per-game colors in its "States" subfolder.
 //
 // Games is everything else the app reads or writes next to the ROMs: the
@@ -36,7 +36,7 @@ DataKind DataKindOf(const std::string &fileName, bool inStatesDir);
 // the games folder itself).
 inline const char *DefaultSubfolder(DataKind kind)
 {
-    return kind == DataKind::States || kind == DataKind::Settings ? "States" : kind == DataKind::Screenshots ? "screenshots" : "";
+    return kind == DataKind::Saves ? "Saves" : kind == DataKind::States || kind == DataKind::Settings ? "States" : kind == DataKind::Screenshots ? "screenshots" : "";
 }
 
 // Where the menu says a kind lives by default ("In the games folder's States").
@@ -45,7 +45,7 @@ inline const char *DefaultPlaceName(DataKind kind)
     switch (kind)
     {
     case DataKind::Saves:
-        return "In the games folder";
+        return "In the games folder's Saves";
     case DataKind::Screenshots:
         return "In the games folder's screenshots";
     default:
@@ -59,7 +59,7 @@ inline const char *BackToDefaultName(DataKind kind)
     switch (kind)
     {
     case DataKind::Saves:
-        return "Back in the games folder";
+        return "Back in the games folder's Saves";
     case DataKind::Screenshots:
         return "Back in the games folder's screenshots";
     default:

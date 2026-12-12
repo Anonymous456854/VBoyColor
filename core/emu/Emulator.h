@@ -379,7 +379,8 @@ public:
     // A color pack for a ROM, as LoadRom would find it (but without importing
     // paintings): <name>.vbcp in the ROMs folder, one built into the app, or
     // one made for this ROM (by its CRC) under another name. Empty if none.
-    static std::vector<uint8_t> FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size);
+    static std::vector<uint8_t> FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size,
+                                              std::string *from = nullptr);
 
     // RetroAchievements (see Achievements.h): the game's achievements follow
     // what's loaded, played, reset and restored here.
@@ -391,7 +392,9 @@ public:
     void Shutdown();
     // Saves cart SRAM now if the game changed it - when the app goes to the
     // background (a phone may close it there without a word).
-    void SaveRamNow();
+    bool SaveRamNow();
+    // A failed-write episode emits one notice; successful retry clears it.
+    bool TakeRamSaveWarning() { return m_ramSaveWarning.exchange(false); }
 
 private:
     // <m_romBaseName>.<ext><suffix>; suffix empty for uiSlot==0, else uiSlot.
@@ -448,8 +451,13 @@ private:
     // background: written on a thread of its own (a write through Android's
     // folder access takes 50-150 ms - a hitch on the render thread); a save
     // still being written then waits for the next check.
-    void SaveRam(bool background = false);
-    std::future<void> m_ramWrite;
+    bool SaveRam(bool background = false);
+    bool FinishRamWrite(bool wait);
+    void RamWriteResult(bool ok);
+    std::future<bool> m_ramWrite;
+    std::vector<uint8_t> m_pendingRam;
+    bool m_ramSaveFailed = false;
+    std::atomic<bool> m_ramSaveWarning{false};
     void LoadRam();
 
     UiRenderer *m_ui = nullptr;
@@ -494,7 +502,6 @@ private:
     std::string m_lastScreenshot; // (two in one second: the second gets " 2" - see SaveScreenshot)
     int m_screenshotsThisSecond = 0;
     uint32_t m_romCrc = 0, m_romSize = 0; // the loaded ROM's CRC-32 and size (color packs are matched by them too)
-    bool FindPackForRom(std::string &from); // a pack made for this ROM (by its CRC), built in or in the ROMs folder
 
     float m_smoothDelta = 0.0f;      // (RunFrame's steady app-frame time...
     float m_timeDebt = 0.0f;         // ... and the real time it hasn't counted yet)
@@ -573,7 +580,7 @@ private:
     void ThumbnailStep();
     // The game being played out of the core (its state and ROM kept) / back
     // in it, where it was. Both with m_emuMutex held.
-    void SetGameAside();
+    bool SetGameAside();
     void BringGameBack();
     // Colors the thumbnail's frame (m_thumbRaw) into m_thumbRgba, like
     // ColorFrame does the screen's.

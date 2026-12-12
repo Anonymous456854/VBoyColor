@@ -6,13 +6,38 @@
 #include <algorithm>
 #include <cmath>
 
+void DrawColorPackDots(UiRenderer &ui, float x, float y, float w, float h,
+                       float diameter, float pitch, float alpha)
+{
+    // Snap the group once so all three dots have equal pixel diameters,
+    // spacing, and vertical centers at every menu scale.
+    const float s = ui.GetPixelScale();
+    const float dot = std::max(1.0f, std::round(diameter * s));
+    const float step = std::max(dot + 1.0f, std::round(pitch * s));
+    const float left = std::round((x + w * 0.5f) * s - (dot + step * 2.0f) * 0.5f);
+    const float top = std::round((y + h * 0.5f) * s - dot * 0.5f);
+    const XrColor4f colors[3] = {{0.95f, 0.3f, 0.3f, alpha},
+                                {0.35f, 0.8f, 0.45f, alpha},
+                                {0.35f, 0.55f, 1.0f, alpha}};
+    for (int i = 0; i < 3; ++i)
+        ui.DrawQuadRounded((left + i * step) / s, top / s, dot / s, dot / s,
+                           colors[i], dot / (2.0f * s));
+}
+
 namespace
 {
+    // A small, Library-only reduction gives four-column titles more room,
+    // without shrinking the already-small score/category badges.
+    constexpr float kCardTitleScale = 0.94f;
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
-    constexpr float kLabelHeight = 25.0f;   // name + region under a card
-    constexpr float kListRowHeight = 30.0f; // list view
-    constexpr float kListThumbWidth = 46.0f;
+    constexpr float kLabelHeight = 34.0f;   // preserve the existing row pitch and navigation
+    // Six complete rows fit in the 189-unit content viewport. Keep square
+    // artwork and readable text, using the full row width for metadata.
+    constexpr float kListRowHeight = 28.0f;
+    constexpr float kListThumbWidth = 24.0f;
+    constexpr float kListTextOffset = 34.0f;
+    constexpr float kListMetaWidth = 96.0f;
     constexpr const char *kEllipsis = "\xE2\x80\xA6";
 
     XrColor4f WithAlpha(XrColor4f c, float alpha)
@@ -21,20 +46,84 @@ namespace
         return c;
     }
 
-    float TextY(UiRenderer &ui, UiFontHandle font, float centerY)
+    float TextY(UiRenderer &ui, UiFontHandle font, float centerY, float scale = 1.0f)
     {
-        return centerY - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font);
+        return centerY - (ui.GetFontPHeight(font) / 2.0f + ui.GetFontPStart(font)) * scale;
     }
 
-    // The "has a color pack" badge: three dots on a dark pill.
-    void DrawPackBadge(UiRenderer &ui, float right, float top, float alpha)
+    // Restore the original List view size; square art uses a middle ground.
+    constexpr float kPackW = 18.5f, kPackH = 8.0f, kPackCardScale = 0.75f;
+    void DrawPackBadge(UiRenderer &ui, float right, float top, float scale, float alpha)
     {
-        constexpr float kW = 18.5f, kH = 8.0f, kDot = 3.8f;
-        ui.DrawQuadRounded(right - kW, top, kW, kH, WithAlpha({0.07f, 0.075f, 0.105f, 0.85f}, alpha), kH / 2.0f);
-        const XrColor4f dots[3] = {{0.95f, 0.3f, 0.3f, 1.0f}, {0.35f, 0.8f, 0.45f, 1.0f}, {0.35f, 0.55f, 1.0f, 1.0f}};
-        for (int i = 0; i < 3; ++i)
-            ui.DrawQuadRounded(right - kW + 3.6f + i * 5.2f - 0.25f, top + (kH - kDot) / 2.0f, kDot, kDot,
-                               WithAlpha(dots[i], alpha), kDot / 2.0f);
+        const float w = kPackW * scale, h = kPackH * scale;
+        const float x = right - w;
+        ui.DrawQuadRounded(x, top, w, h, WithAlpha({0.07f, 0.075f, 0.105f, 0.85f}, alpha), h / 2.0f);
+        DrawColorPackDots(ui, x, top, w, h, 3.8f * scale, 5.2f * scale, alpha);
+    }
+
+    // Linear red (0) -> yellow (50) -> green (100) ratings.
+    XrColor4f ScoreColor(int score)
+    {
+        if (score <= 50)
+        {
+            const float t = std::clamp(score / 50.0f, 0.0f, 1.0f);
+            return {0.94f, 0.26f + 0.58f * t, 0.21f, 1.0f};
+        }
+        const float t = std::clamp((score - 50) / 50.0f, 0.0f, 1.0f);
+        return {0.94f - 0.60f * t, 0.84f, 0.21f + 0.14f * t, 1.0f};
+    }
+
+    // Smooth star in the normal amber UI style, at the existing size.
+    void DrawFavoriteStar(UiRenderer &ui, const UiMenuResources &r, float x, float y, float size, float alpha)
+    {
+        if (r.icons)
+            r.icons->Draw(ui, kIconFavoriteStar, x, y, size, alpha, kMenuSelectionColor);
+    }
+
+    // Fit the entire row before drawing; preserve List view sizing.
+    float DrawMetadata(UiRenderer &ui, const UiMenuResources &r, const ThumbnailLibrary::Game &game,
+                       float x, float y, float maxWidth, float alpha, bool compact)
+    {
+        const float badgeH = compact ? 8.0f : 8.5f;
+        const float pad = compact ? 2.0f : 3.5f;
+        const float gap = compact ? 1.5f : 3.0f;
+        const float starSize = compact ? 6.5f : 7.0f;
+        const UiFontHandle font = r.captionFont;
+        const bool hasScore = game.score >= 0, hasTag = game.tag != ThumbnailLibrary::Tag::None;
+        const std::string rating = hasScore ? std::to_string(game.score) : std::string();
+        const std::string category = hasTag ? ThumbnailLibrary::TagLabel(game.tag) : "";
+        const float ratingWidth = hasScore ? ui.GetTextWidth(font, rating) : 0.0f;
+        const float tagWidth = hasTag ? ui.GetTextWidth(font, category) : 0.0f;
+        const int badges = static_cast<int>(hasScore) + static_cast<int>(hasTag);
+        const int items = badges + static_cast<int>(game.favorite);
+        const float fixed = badges * 2.0f * pad + std::max(0, items - 1) * gap +
+                            (game.favorite ? starSize : 0.0f);
+        const float textWidth = ratingWidth + tagWidth;
+        const float maxScale = compact ? 0.96f : 1.0f;
+        const float scale = textWidth > 0.0f
+                                ? std::min(maxScale, std::max(0.0f, maxWidth - fixed) / textWidth)
+                                : maxScale;
+        auto drawBadge = [&](const std::string &label, float textW, XrColor4f fill, XrColor4f ink)
+        {
+            const float width = textW * scale + pad * 2.0f;
+            ui.DrawQuadRounded(x, y, width, badgeH, WithAlpha(fill, alpha), 2.2f);
+            ui.DrawText(font, label, x + pad, TextY(ui, font, y + badgeH / 2.0f, scale),
+                        scale, WithAlpha(ink, alpha));
+            x += width + gap;
+        };
+        if (hasScore)
+            drawBadge(rating, ratingWidth, ScoreColor(game.score), {0.05f, 0.06f, 0.08f, 1.0f});
+        if (hasTag)
+        {
+            const XrColor4f badgeColor =
+                game.tag == ThumbnailLibrary::Tag::Unreleased ? XrColor4f{0.83f, 0.42f, 0.12f, 1.0f} :
+                game.tag == ThumbnailLibrary::Tag::Homebrew   ? XrColor4f{0.78f, 0.19f, 0.22f, 1.0f} :
+                                                                XrColor4f{0.27f, 0.29f, 0.34f, 1.0f};
+            drawBadge(category, tagWidth, badgeColor, kMenuTextColor);
+        }
+        if (game.favorite)
+            DrawFavoriteStar(ui, r, x, y + (badgeH - starSize) / 2.0f, starSize, alpha);
+        return badgeH;
     }
 
     // A soft amber glow and outline around a card (the selected one).
@@ -109,25 +198,44 @@ void LibraryGrid::RememberSelected()
     m_selectedName = m_selected >= 0 && m_selected < static_cast<int>(games.size()) ? games[m_selected].rom.name : std::string();
 }
 
-void LibraryGrid::RefreshLabels()
+void LibraryGrid::RefreshLabels(bool keepPosition)
 {
     const auto games = m_library->Games();
-    if (m_labelsFor == m_library->Version() && m_labelsList == m_listView)
+    if (!keepPosition && m_labelsFor == m_library->Version() && m_labelsList == m_listView)
         return;
-    if (m_labelsFor != m_library->Version() && m_labelsFor >= 0)
+    if (keepPosition)
     {
-        // The games changed: the same one stays selected (if it's still shown).
-        const int index = m_library->IndexOf(m_selectedName);
-        m_selected = index >= 0 ? index : std::clamp(m_selected, 0, std::max(0, Count() - 1));
+        m_followSelectedRom = false;
+        m_selected = std::clamp(m_selected, 0, std::max(0, Count() - 1));
+        m_scrollTarget = m_scroll = std::clamp(m_scroll, 0.0f, std::max(0.0f, ContentHeight() - m_height));
         RememberSelected();
-        ScrollToSelected(false);
+    }
+    else if (m_labelsFor != m_library->Version() && m_labelsFor >= 0)
+    {
+        // The asynchronous identity scan can initially sort unrated games
+        // alphabetically, then move them as their metadata arrives. Stay at
+        // the current screen/index until the user actually selects a ROM.
+        const int index = m_followSelectedRom ? m_library->IndexOf(m_selectedName) : -1;
+        m_selected = index >= 0 ? index : std::clamp(m_selected, 0, std::max(0, Count() - 1));
+        if (index < 0) m_followSelectedRom = false;
+        RememberSelected();
+        if (m_followSelectedRom)
+            ScrollToSelected(false);
+        else
+        {
+            const float limit = std::max(0.0f, ContentHeight() - m_height);
+            m_scroll = std::clamp(m_scroll, 0.0f, limit);
+            m_scrollTarget = std::clamp(m_scrollTarget, 0.0f, limit);
+        }
     }
     m_labelsFor = m_library->Version();
     m_labelsList = m_listView;
     const UiMenuResources &r = *m_resources;
     const UiFontHandle titleFont = m_listView ? r.bodyFont : r.cardFont;
     const UiFontHandle titleBold = m_listView ? r.bodyBoldFont : r.cardBoldFont;
-    const float width = m_listView ? CardWidth() - kListThumbWidth - 40.0f : CardWidth() - 2.0f;
+    const float width = m_listView ? CardWidth() - kListTextOffset - 34.0f
+                                  : (CardWidth() - 2.0f) / kCardTitleScale;
+    const float detailsWidth = m_listView ? CardWidth() - kListTextOffset - kListMetaWidth - 8.0f : width;
     m_titles.clear();
     m_titlesBold.clear();
     m_details.clear();
@@ -137,7 +245,7 @@ void LibraryGrid::RefreshLabels()
             m_ui->EnsureGlyphsForText(font, game.rom.name + kEllipsis);
         m_titles.push_back(Fit(titleFont, game.title, width));
         m_titlesBold.push_back(Fit(titleBold, game.title, width));
-        m_details.push_back(Fit(r.captionFont, game.details, width));
+        m_details.push_back(Fit(r.captionFont, game.details, detailsWidth));
     }
 }
 
@@ -150,11 +258,12 @@ void LibraryGrid::SetListView(bool listView)
     ScrollToSelected(true);
 }
 
-void LibraryGrid::SetSelectedGame(int index, bool instant)
+void LibraryGrid::SetSelectedGame(int index, bool instant, bool followRom)
 {
     if (Count() == 0)
         return;
     m_selected = std::clamp(index, 0, Count() - 1);
+    m_followSelectedRom = followRom;
     RememberSelected();
     ScrollToSelected(instant);
 }
@@ -180,6 +289,7 @@ void LibraryGrid::Move(int delta)
     if (next < 0 || next >= Count())
         return;
     m_selected = next;
+    m_followSelectedRom = true;
     RememberSelected();
     ScrollToSelected(false);
 }
@@ -259,6 +369,8 @@ bool LibraryGrid::HandlePointer(const MenuPointer &pointer)
     if (tx < m_x - 2.0f || tx > m_x + m_width + 6.0f || ty < m_y || ty > m_y + m_height)
         return false;
     const float maxScroll = std::max(0.0f, ContentHeight() - m_height);
+    if (pointer.scroll != 0.0f || pointer.dragging || pointer.flingY != 0.0f)
+        m_followSelectedRom = false;
     if (pointer.scroll != 0.0f)
         m_scrollTarget = std::clamp(m_scrollTarget + pointer.scroll * RowHeight() * 0.5f, 0.0f, maxScroll);
     if (pointer.dragging)
@@ -273,6 +385,7 @@ bool LibraryGrid::HandlePointer(const MenuPointer &pointer)
     if (hit >= 0 && (pointer.moved || pointer.clicked) && hit != m_selected)
     {
         m_selected = hit;
+        m_followSelectedRom = pointer.clicked;
         RememberSelected();
     }
     if (hit >= 0 && pointer.longPressed && onOptions)
@@ -300,9 +413,13 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
     const float cardW = CardWidth(), thumbH = ThumbHeight(), rowH = RowHeight();
     const float pulse = 0.75f + 0.25f * std::cos(m_pulse * 3.14159265f);
     const bool labelsOk = m_labelsFor == m_library->Version() && m_titles.size() == games.size();
+    // Visit visible rows only instead of scanning all ROMs every render.
+    const int first = std::max(0, static_cast<int>(std::floor((m_scroll - 4.0f) / rowH)) - 1) * Columns();
+    const int last = std::min(static_cast<int>(games.size()),
+                              (static_cast<int>(std::ceil((m_scroll + m_height + 4.0f) / rowH)) + 1) * Columns());
 
     ui.SetClipRect(m_x + offsetX - 6.0f, m_y + offsetY - 4.0f, m_width + 10.0f, m_height + 4.0f);
-    for (int i = 0; i < static_cast<int>(games.size()); ++i)
+    for (int i = first; i < last; ++i)
     {
         const auto &game = games[i];
         const int row = i / Columns(), column = i % Columns();
@@ -345,7 +462,7 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
                               alpha * (game.failed ? 0.3f : 0.6f * pulse));
         }
         if (game.hasPack && !m_listView)
-            DrawPackBadge(ui, tx + tw - 3.5f, ty + 3.5f, alpha);
+            DrawPackBadge(ui, tx + tw - 3.5f, ty + 3.5f, kPackCardScale, alpha);
 
         // Name and region.
         const XrColor4f titleColor = WithAlpha(sel ? kMenuSelectionColor : kMenuTextColor, alpha);
@@ -353,34 +470,31 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
         if (m_listView)
         {
             const UiFontHandle font = sel ? r.bodyBoldFont : r.bodyFont;
-            const float lx = tx + tw + 8.0f;
-            ui.DrawText(font, title, lx, TextY(ui, font, y + 11.0f), 1.0f, titleColor);
-            ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 21.0f), 1.0f, dim);
+            const float lx = x + kListTextOffset;
+            ui.DrawText(font, title, lx, TextY(ui, font, y + 8.0f), 1.0f, titleColor);
+            ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 20.0f), 1.0f, dim);
+            // Right-hand lane on the second line, separated from the
+            // region label. Metadata and the RGB indicator never overlap.
+            DrawMetadata(ui, r, game, x + cardW - kListMetaWidth, y + 15.75f,
+                         kListMetaWidth - 6.0f, alpha, false);
             if (game.hasPack)
-                DrawPackBadge(ui, x + cardW - 8.0f, y + (kListRowHeight - 8.0f) / 2.0f, alpha);
+                DrawPackBadge(ui, x + cardW - 8.0f, y + (8.0f - kPackH / 2.0f), 1.0f, alpha);
         }
         else
         {
             const UiFontHandle font = sel ? r.cardBoldFont : r.cardFont;
-            ui.DrawText(font, title, x + 1.0f, TextY(ui, font, y + thumbH + 7.5f), 1.0f, titleColor);
-            ui.DrawText(r.captionFont, details, x + 1.0f, TextY(ui, r.captionFont, y + thumbH + 15.5f), 1.0f, dim);
+            // Place the game name close to the badges, avoiding the large
+            // blank gap below the cover seen in the first square-card build.
+            const float badgeHeight = DrawMetadata(ui, r, game, x + 1.0f, y + thumbH + 2.0f,
+                                                   cardW - 2.0f, alpha, true);
+            // Keep all card titles at the same height beneath their badges.
+            ui.DrawText(font, title, x + 1.0f,
+                        TextY(ui, font, y + thumbH + 8.2f + badgeHeight, kCardTitleScale), kCardTitleScale, titleColor);
         }
     }
 
-    // More below: the cut-off row fades out.
+    // Hard clip at the footer; the scrollbar already indicates more games.
     const float maxScroll = std::max(0.0f, ContentHeight() - m_height);
-    if (m_scroll < maxScroll - 1.0f)
-    {
-        constexpr int kSteps = 8;
-        constexpr float kFade = 14.0f;
-        for (int s = 0; s < kSteps; ++s)
-        {
-            XrColor4f c = kMenuBodyColor;
-            c.a = alpha * (s + 1) / static_cast<float>(kSteps);
-            ui.DrawQuad(m_x + offsetX - 6.0f, m_y + offsetY + m_height - kFade + s * kFade / kSteps, m_width + 12.0f,
-                        kFade / kSteps + 0.2f, c);
-        }
-    }
     ui.ResetClipRect();
 
     if (maxScroll > 0.0f)

@@ -74,10 +74,36 @@ std::string BindingStr(const ButtonMapper::MappedButton &b, ButtonMappingProfile
             return "Key " + std::to_string(b.ButtonIndex);
         }
     }
+    if (b.InputDevice < 0 || b.InputDevice > ButtonMapper::DeviceRightTouch ||
+        b.ButtonIndex < 0 || b.ButtonIndex >= ButtonMapper::EmuButtonCount)
+        return "-";
     if (b.InputDevice == ButtonMapper::DeviceGamepad)
     {
-        // A gamepad's buttons as printed on an Xbox pad.
         using namespace ButtonMapper;
+        // In GPA mode, this *is* the original Virtual Boy controller. Show
+        // its physical two D-pads and shoulders rather than Xbox names.
+        if (IsGpaAdapterActive())
+        {
+            switch (static_cast<uint32_t>(b.ButtonIndex))
+            {
+            case EmuButton_Up: return "Left D-pad Up";
+            case EmuButton_Down: return "Left D-pad Down";
+            case EmuButton_Left: return "Left D-pad Left";
+            case EmuButton_Right: return "Left D-pad Right";
+            case EmuButton_RightStickUp: return "Right D-pad Up";
+            case EmuButton_RightStickDown: return "Right D-pad Down";
+            case EmuButton_RightStickLeft: return "Right D-pad Left";
+            case EmuButton_RightStickRight: return "Right D-pad Right";
+            case EmuButton_A: return "VB A";
+            case EmuButton_B: return "VB B";
+            case EmuButton_LShoulder: return "VB L";
+            case EmuButton_RShoulder: return "VB R";
+            case EmuButton_Enter: return "VB Start";
+            case EmuButton_Back: return "VB Select";
+            default: break;
+            }
+        }
+        // Other controllers continue to use familiar Xbox-style labels.
         switch (static_cast<uint32_t>(b.ButtonIndex))
         {
         case EmuButton_Up: return "D-pad Up";
@@ -270,7 +296,8 @@ void EmulatorButtonMapPage::OpenFor(const std::string &game, const std::string &
     m_game = game;
     m_gameTitle = title;
     m_gameBack = back;
-    if (!game.empty() && m_settings && m_platform && !GameControls::Load(*m_platform, game, m_gameButtons))
+    if (!game.empty() && m_settings && m_platform && !GameControls::Load(*m_platform, game, m_gameButtons,
+            m_mappingProfile == ButtonMappingProfile::Phone || m_settings->virtualBoyControllerMode))
         for (int i = 0; i < 16; ++i)
             m_gameButtons[i] = m_settings->vbButtons[i]; // (from the general one, until it's changed)
     if (!m_rowEntries.empty())
@@ -295,7 +322,8 @@ void EmulatorButtonMapPage::RefreshLabels(bool save)
         m_settings->Save(*m_platform);
     else
     {
-        GameControls::Save(*m_platform, m_game, m_gameButtons);
+        GameControls::Save(*m_platform, m_game, m_gameButtons,
+            m_mappingProfile == ButtonMappingProfile::Phone || m_settings->virtualBoyControllerMode);
         if (m_gameControls)
             m_gameControls->Reload(*m_platform);
     }

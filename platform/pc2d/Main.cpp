@@ -87,7 +87,8 @@ namespace
     // Mapping menu page can actually rebind these - see
     // ApplyDefaultGameplayBindings for the default key<->EmuButton_* slot
     // assignment these physical keys are wired to.
-    uint32_t PollGameplayInput(GLFWwindow *window, const AppSettings &settings, const AppMenu &appMenu)
+    uint32_t PollGameplayInput(GLFWwindow *window, const AppSettings &settings,
+                               bool blockMenuChord, const AppMenu &appMenu)
     {
         using namespace ButtonMapper;
         uint32_t buttonStates[3] = {0, 0, 0};
@@ -95,7 +96,9 @@ namespace
         // (the left stick moves like the D-pad, the triggers press like the bumpers)
         buttonStates[DeviceGamepad] = GamepadCompanionBits(buttonStates[DeviceGamepad]);
         appMenu.ApplyGameplayInputSuppression(buttonStates);
-        const auto &mapping = appMenu.Controls().Buttons(settings); // (the game's own, if it has one)
+        if (blockMenuChord)
+            buttonStates[DeviceGamepad] &= ~(ButtonMapping[EmuButton_Back] | ButtonMapping[EmuButton_Enter]);
+        const auto &mapping = appMenu.Controls().Buttons(settings);
         uint32_t result = TranslateToVBBitmask(buttonStates, mapping);
         // The menu's select/back keys (see PollDesktopButtonState) still read
         // as pressed on the frame the menu closes - drop them until release,
@@ -117,11 +120,14 @@ namespace
 
     // Button mapping's Menu row (ButtonMapper::MenuSlot): its gamepad
     // button or key is down.
-    bool MappedMenuDown(GLFWwindow *window, const AppSettings &settings, const AppMenu &appMenu)
+    bool MappedMenuDown(GLFWwindow *window, const AppSettings &settings,
+                        bool blockMenuChord, const AppMenu &appMenu)
     {
         using namespace ButtonMapper;
         uint32_t buttonStates[3] = {0, 0, 0};
         buttonStates[DeviceGamepad] = GamepadCompanionBits(PollDesktopGamepads().bits);
+        if (blockMenuChord)
+            buttonStates[DeviceGamepad] &= ~(ButtonMapping[EmuButton_Back] | ButtonMapping[EmuButton_Enter]);
         const MappedButtons &menu = MenuBindings(appMenu.Controls().Buttons(settings), settings.vbButtons);
         if (MenuButtonDown(buttonStates, menu))
             return true;
@@ -335,7 +341,7 @@ namespace
 #endif
             if (!emulator.LoadRom(path.string(), path.stem().string()))
             {
-                std::fprintf(stderr, "VBoy Color: couldn't load %s\n", utf8Path.c_str());
+                std::fprintf(stderr, "VBoyColorQOL: couldn't load %s\n", utf8Path.c_str());
                 return false;
             }
             settings.ApplyGameColors(platform, emulator.RomName(), emulator.RomCrc()); // this game's colors
@@ -344,7 +350,7 @@ namespace
         }
         catch (const std::exception &ex)
         {
-            std::fprintf(stderr, "VBoy Color: couldn't load %s (%s)\n", utf8Path.c_str(), ex.what());
+            std::fprintf(stderr, "VBoyColorQOL: couldn't load %s (%s)\n", utf8Path.c_str(), ex.what());
             return false;
         }
     }
@@ -369,7 +375,7 @@ namespace
             std::string error;
             if (!TasMovie::Parse(bytes, movie, error))
             {
-                std::fprintf(stderr, "VBoy Color: %s: %s\n", utf8Path.c_str(), error.c_str());
+                std::fprintf(stderr, "VBoyColorQOL: %s: %s\n", utf8Path.c_str(), error.c_str());
                 return false;
             }
             const std::vector<RomEntry> roms = platform.ScanRoms();
@@ -385,7 +391,7 @@ namespace
             }
             if (!rom)
             {
-                std::fprintf(stderr, "VBoy Color: the run is for %s - put its ROM in the roms folder\n", movie.gameName.c_str());
+                std::fprintf(stderr, "VBoyColorQOL: the run is for %s - put its ROM in the roms folder\n", movie.gameName.c_str());
                 return false;
             }
             if (!emulator.LoadRom(rom->fullPath, rom->name, &movie.frames))
@@ -398,7 +404,7 @@ namespace
         }
         catch (const std::exception &ex)
         {
-            std::fprintf(stderr, "VBoy Color: couldn't play %s (%s)\n", utf8Path.c_str(), ex.what());
+            std::fprintf(stderr, "VBoyColorQOL: couldn't play %s (%s)\n", utf8Path.c_str(), ex.what());
             return false;
         }
     }
@@ -454,9 +460,12 @@ int main(int argc, char **argv)
     const int windowWidth = static_cast<int>(Emulator::kPreviewWidth * Emulator::kScale);
     const int windowHeight = static_cast<int>(Emulator::kPreviewHeight * Emulator::kScale);
 
+    // GLFW otherwise appends POV hats to raw joystick button indexes.
+    // Keep GPA's real buttons stable and read hats separately.
+    glfwInitHint(GLFW_JOYSTICK_HAT_BUTTONS, GLFW_FALSE);
     if (!glfwInit())
     {
-        DesktopPlatform::ShowFatalError("VBoy Color couldn't start: glfwInit failed.");
+        DesktopPlatform::ShowFatalError("VBoyColorQOL couldn't start: glfwInit failed.");
         return 1;
     }
     // (the text fields' Copy and Paste - see DesktopPlatform::getClipboard)
@@ -469,10 +478,10 @@ int main(int argc, char **argv)
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
-    GLFWwindow *window = glfwCreateWindow(windowWidth, windowHeight, "VBoy Color", nullptr, nullptr);
+    GLFWwindow *window = glfwCreateWindow(windowWidth, windowHeight, "VBoyColorQOL", nullptr, nullptr);
     if (!window)
     {
-        DesktopPlatform::ShowFatalError("VBoy Color couldn't open its window (glfwCreateWindow failed).");
+        DesktopPlatform::ShowFatalError("VBoyColorQOL couldn't open its window (glfwCreateWindow failed).");
         glfwTerminate();
         return 1;
     }
@@ -505,7 +514,14 @@ int main(int argc, char **argv)
     settings.Load(platform); // no-op (defaults stand) on first run/missing file
     if (settings.logWindow && std::string(kVersionString).find("-dev.") != std::string::npos) // (development builds only)
         platform.ShowLogWindow(true);
+    settings.InitializeControllerProfiles();
+    const bool originalMode = settings.virtualBoyControllerMode;
+    settings.SetControllerMode(true);
     ApplyDefaultGameplayBindings(settings);
+    settings.SetControllerMode(false);
+    ApplyDefaultGameplayBindings(settings);
+    settings.SetControllerMode(originalMode);
+    SetVirtualBoyControllerMode(settings.virtualBoyControllerMode);
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFence acquireFence = VK_NULL_HANDLE;
@@ -610,7 +626,7 @@ int main(int argc, char **argv)
         VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         CheckVk(vkCreateFence(renderer.GetDevice(), &fenceInfo, nullptr, &acquireFence), "vkCreateFence");
 
-        std::printf("VBoy Color running (%ux%u)\n", extent.width, extent.height);
+        std::printf("VBoyColorQOL running (%ux%u)\n", extent.width, extent.height);
         if (!startRom.empty())
         {
 #if defined(_WIN32)
@@ -636,6 +652,9 @@ int main(int argc, char **argv)
         // doesn't read input for (see AppMenu::Show/Hide/ToggleOpen).
         // Edge-triggered so holding the key doesn't spam-toggle every frame.
         bool tabWasPressed = false;
+        bool blockMenuChord = false;
+        const uint32_t menuChord = ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Back] |
+                                   ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_Enter];
         bool mappedMenuWasDown = false;
         bool escWasPressed = false;
         // Experimental tile colorization tools (see Emulator::SetTileDebugView /
@@ -660,6 +679,8 @@ int main(int argc, char **argv)
         while (!glfwWindowShouldClose(window) && !platform.RestartRequested() && !platform.QuitRequested())
         {
             glfwPollEvents();
+            // The Settings toggle may have changed during the prior frame.
+            SetVirtualBoyControllerMode(settings.virtualBoyControllerMode);
 
             // Minimized (0x0 framebuffer) - a zero-extent swapchain is
             // invalid, so just wait for the window to become usable again
@@ -693,9 +714,9 @@ int main(int argc, char **argv)
             }
             // While a run plays: how far it is, in the title bar.
             {
-                static std::string shownTitle = "VBoy Color";
+                static std::string shownTitle = "VBoyColorQOL";
                 size_t frame = 0, total = 0;
-                std::string title = "VBoy Color";
+                std::string title = "VBoyColorQOL";
                 if (emulator.MoviePlaying(frame, total))
                 {
                     const int seconds = static_cast<int>(frame / 50.27), length = static_cast<int>(total / 50.27);
@@ -744,13 +765,18 @@ int main(int argc, char **argv)
 
             // (a gamepad's Guide button or Back + Start together too, as on the
             // Quest - not the left stick click, which happens while playing)
-            const bool padMenu = PollDesktopGamepads().menu;
+            const DesktopGamepad pad = PollDesktopGamepads();
+            if (pad.menu && (pad.bits & menuChord) == menuChord)
+                blockMenuChord = true;
+            if (blockMenuChord && (pad.bits & menuChord) == 0)
+                blockMenuChord = false;
+            const bool padMenu = pad.menu || blockMenuChord;
             if (padMenu && !tabWasPressed)
                 appMenu.ToggleOpen();
             tabWasPressed = padMenu;
             // The menu's own button (Button mapping > Menu) opens it from a
             // game - it doesn't close it (the button may be one the menu uses).
-            const bool mappedMenu = !g_typing && MappedMenuDown(window, settings, appMenu);
+            const bool mappedMenu = !g_typing && MappedMenuDown(window, settings, blockMenuChord, appMenu);
             if (mappedMenu && !mappedMenuWasDown && !appMenu.IsOpen() && emulator.HasGame())
                 appMenu.Show();
             mappedMenuWasDown = mappedMenu;
@@ -924,6 +950,11 @@ int main(int argc, char **argv)
 
             std::memcpy(lastButtonStates, buttonStates, sizeof(buttonStates));
             PollDesktopButtonState(window, buttonStates);
+            if (blockMenuChord)
+            {
+                buttonStates[ButtonMapper::DeviceGamepad] &= ~menuChord;
+                lastButtonStates[ButtonMapper::DeviceGamepad] &= ~menuChord;
+            }
             const bool menuWasOpen = appMenu.IsOpen();
             appMenu.Update(buttonStates, lastButtonStates, deltaSeconds);
 
@@ -963,7 +994,7 @@ int main(int argc, char **argv)
             if (!appMenu.IsOpen())
             {
                 // (no game input while Alt is held: Alt+Enter toggles fullscreen, not Start)
-                emulator.SetGameplayInput(altDown ? 0 : PollGameplayInput(window, settings, appMenu) | touchBits);
+                emulator.SetGameplayInput(altDown ? 0 : PollGameplayInput(window, settings, blockMenuChord, appMenu) | touchBits);
                 emulator.RunFrame(deltaSeconds);
             }
 
@@ -1055,8 +1086,8 @@ int main(int argc, char **argv)
     }
     catch (const std::exception &ex)
     {
-        std::fprintf(stderr, "VBoy Color: %s\n", ex.what());
-        DesktopPlatform::ShowFatalError(std::string("VBoy Color stopped: ") + ex.what() +
+        std::fprintf(stderr, "VBoyColorQOL: %s\n", ex.what());
+        DesktopPlatform::ShowFatalError(std::string("VBoyColorQOL stopped: ") + ex.what() +
                                         "\n\nIt needs a graphics driver with Vulkan.");
         exitCode = 1;
     }

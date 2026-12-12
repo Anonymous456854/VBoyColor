@@ -30,6 +30,69 @@
 
 namespace
 {
+    // Compare complete base titles rather than arbitrary substrings. Strip
+    // trailing region, revision, prototype, translation and other filename
+    // tags; ignore ASCII case, spacing and punctuation within the title.
+    // CRC/size matches remain preferable when available.
+    std::string BaseGameKey(std::string stem)
+    {
+        auto trim = [&stem]()
+        {
+            while (!stem.empty() && (stem.back() == ' ' || stem.back() == '\t'))
+                stem.pop_back();
+        };
+        trim();
+        while (!stem.empty() && (stem.back() == ')' || stem.back() == ']'))
+        {
+            const char open = stem.back() == ')' ? '(' : '[';
+            const size_t at = stem.find_last_of(open);
+            if (at == std::string::npos) break;
+            stem.erase(at);
+            trim();
+        }
+        std::string key;
+        for (unsigned char c : stem)
+        {
+            if (c >= 'A' && c <= 'Z') key += static_cast<char>(c - 'A' + 'a');
+            else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                key += static_cast<char>(c);
+        }
+        return key;
+    }
+
+    std::string BundledPackStem(const std::string &romStem)
+    {
+        const std::string key = BaseGameKey(romStem);
+        // These names are the same as the bundled filenames, including the
+        // homebrew pack. Keep translated/alternate titles as explicit aliases.
+        static constexpr const char *kPackStems[] = {
+            "3-D Tetris",
+            "Bound High",
+            "Dragon Hopper",
+            "Galactic Pinball",
+            "Golf",
+            "Innsmouth no Yakata",
+            "Jack Bros.",
+            "Mario Clash",
+            "Mario's Tennis",
+            "Panic Bomber",
+            "Red Alarm",
+            "Space Invaders - Virtual Collection",
+            "Teleroboxer",
+            "V-Tetris",
+            "Vertical Force",
+            "Virtual Bowling",
+            "Virtual Boy Wario Land",
+            "Virtual Color Breakout",
+        };
+        if (key == "insmouthmansion" || key == "innsmouthmansion" || key == "insmouthnoyakata")
+            return "Innsmouth no Yakata";
+        for (const char *name : kPackStems)
+            if (key == BaseGameKey(name))
+                return name;
+        return romStem; // retain exact-name support for custom bundles
+    }
+
     // screen_filter.frag's modes past the looks (see LedPrepared there).
     constexpr int kFilterLedPrepared = 3, kFilterLedLit = 4, kFilterLedGlow = 5;
 
@@ -366,7 +429,7 @@ bool Emulator::LoadRom(const std::string &romPath, const std::string &displayNam
         m_collector.Reset();
         // Must flush the outgoing ROM's SRAM before unloading - the core's
         // SRAM pointer isn't valid once the game is unloaded.
-        SaveRam();
+        if (!SaveRam()) return false; // keep unsaved progress in the live game
         retro_unload_game();
         m_romLoaded = false;
     }
@@ -447,7 +510,7 @@ bool Emulator::CloseGame()
     if (m_collecting) // (what was collected is saved as the game's sheets)
         LogLine("[Emulator] %s", SetCollectingUncolored(false).c_str());
     m_collector.Reset();
-    SaveRam(); // (before unloading - the core's SRAM pointer goes with the game)
+    if (!SaveRam()) return false; // don't unload a game whose SRAM couldn't be saved
     StopMovie();
     m_movieSession = false;
     g_movieCore = false;
@@ -1064,16 +1127,10 @@ std::string Emulator::ReloadColorPack()
         std::snprintf(summary, sizeof(summary), "Color pack: loaded %s.vbcp (%zu tiles)%s", m_romBaseName.c_str(),
                       m_colorPack.TileCount(), stamped ? " - recorded its ROM (CRC) in it" : "");
     }
-    // Built into the app (Android: the .vbcp files android/app/build.gradle
-    // bundles - see colorpacks.dir there); one in the ROMs folder wins.
-    else if (m_colorPack.Deserialize(m_platform->LoadAssetBytes("colorpacks/" + m_romBaseName + ".vbcp")))
-        std::snprintf(summary, sizeof(summary), "Color pack: built-in %s.vbcp (%zu tiles)", m_romBaseName.c_str(),
-                      m_colorPack.TileCount());
-    // A pack made for this very ROM under another name (the ROM's file was
-    // renamed, or comes from another set).
-    else if (std::string from; FindPackForRom(from))
-        std::snprintf(summary, sizeof(summary), "Color pack: %s (made for this ROM, CRC %08X; %zu tiles)", from.c_str(),
-                      m_romCrc, m_colorPack.TileCount());
+    // Share the exact same fallback resolver as the Library badges and
+    // generated thumbnails, so a pack cannot be detected by only one of them.
+    else if (std::string from; m_colorPack.Deserialize(FindPackBytes(*m_platform, m_romBaseName, m_romCrc, m_romSize, &from)))
+        std::snprintf(summary, sizeof(summary), "Color pack: %s (%zu tiles)", from.c_str(), m_colorPack.TileCount());
     else
         std::snprintf(summary, sizeof(summary), "Color pack: none for \"%s\" (CRC %08X)%s%s", m_romBaseName.c_str(), m_romCrc,
                       stats.rejected ? " - skipped: " : "", stats.rejected ? stats.lastError.c_str() : "");
@@ -1091,52 +1148,6 @@ std::string Emulator::ReloadColorPack()
     }
     RecolorShown();
     return summary;
-}
-
-bool Emulator::FindPackForRom(std::string &from)
-{
-    // Built in: android/app/build.gradle lists the bundled packs' ROMs in
-    // colorpacks/index.txt ("<CRC-32 in hex> <ROM size> <pack file>" a line).
-    const std::vector<uint8_t> index = m_platform->LoadAssetBytes("colorpacks/index.txt");
-    const std::string text(index.begin(), index.end());
-    size_t start = 0;
-    while (start < text.size())
-    {
-        size_t end = text.find('\n', start);
-        if (end == std::string::npos)
-            end = text.size();
-        const std::string line = text.substr(start, end - start);
-        start = end + 1;
-        unsigned crc = 0, size = 0;
-        int nameAt = 0;
-        if (std::sscanf(line.c_str(), "%x %u %n", &crc, &size, &nameAt) < 2 || nameAt <= 0 || crc != m_romCrc ||
-            (size && size != m_romSize))
-            continue;
-        std::string name = line.substr(static_cast<size_t>(nameAt));
-        while (!name.empty() && (name.back() == '\r' || name.back() == ' '))
-            name.pop_back();
-        if (m_colorPack.Deserialize(m_platform->LoadAssetBytes("colorpacks/" + name)))
-        {
-            from = "built-in " + name;
-            return true;
-        }
-    }
-    // The ROMs folder's packs (where the platform can list it - not Android).
-    for (const std::string &name : m_platform->ListRomsSubfolder(""))
-    {
-        if (name.size() < 6 || name.compare(name.size() - 5, 5, ".vbcp") != 0)
-            continue;
-        const std::vector<uint8_t> bytes = m_platform->ReadRomsFile(name, false);
-        uint32_t crc = 0, size = 0;
-        if (TileColorPack::RomOf(bytes, crc, size) && crc == m_romCrc && (!size || size == m_romSize) &&
-            m_colorPack.Deserialize(bytes))
-        {
-            from = name;
-            return true;
-        }
-    }
-    m_colorPack.Clear();
-    return false;
 }
 
 void Emulator::SetAuthoring(bool enabled)
@@ -1599,14 +1610,14 @@ bool Emulator::SaveState(int uiSlot)
 
     if (!m_platform->WriteRomsFile(StateFileName(uiSlot, "state"), true, data.data(), data.size()))
         return false;
-    m_platform->WriteRomsFile(StateFileName(uiSlot, "stateimg"), true, preview.data(), preview.size());
+    bool sidecarsOk=m_platform->WriteRomsFile(StateFileName(uiSlot, "stateimg"), true, preview.data(), preview.size());
     // The achievements' progress at this moment, beside it (".stateach" - always
     // written, so an older one never comes back with a newer state).
     {
         std::vector<uint8_t> progress = m_achievements.SaveProgress();
         if (progress.empty())
             progress = {'n', 'o', 'n', 'e'};
-        m_platform->WriteRomsFile(StateFileName(uiSlot, "stateach"), true, progress.data(), progress.size());
+        sidecarsOk=m_platform->WriteRomsFile(StateFileName(uiSlot, "stateach"), true, progress.data(), progress.size()) && sidecarsOk;
     }
 
     // And the left eye as the screen showed it (colors and all), for the
@@ -1630,11 +1641,11 @@ bool Emulator::SaveState(int uiSlot)
                                    out->insert(out->end(), static_cast<uint8_t *>(bytes), static_cast<uint8_t *>(bytes) + size);
                                },
                                &png, kPreviewWidth, kPreviewHeight, 3, rgb.data(), kPreviewWidth * 3);
-        if (!png.empty())
-            m_platform->WriteRomsFile(StateFileName(uiSlot, "statepng"), true, png.data(), png.size());
+        sidecarsOk=!png.empty() && m_platform->WriteRomsFile(StateFileName(uiSlot, "statepng"), true, png.data(), png.size()) && sidecarsOk;
     }
 
-    return true;
+    if (!sidecarsOk) LogLine("[Emulator] State saved, but one or more preview/achievement sidecars failed");
+    return sidecarsOk;
 }
 
 bool Emulator::LoadState(int uiSlot)
@@ -1711,56 +1722,76 @@ bool Emulator::LoadStatePreview(int uiSlot, std::vector<uint8_t> &outRgba) const
     return true;
 }
 
-void Emulator::SaveRam(bool background)
+void Emulator::RamWriteResult(bool ok)
 {
-    // (aside: saved when it was set aside - the core holds another game now;
-    // a movie's: never - the player's own save stays as it was)
-    if (!m_romLoaded || m_gameAside || m_movieSession)
-        return;
-
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    const auto *data = static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    if (size == 0 || !data)
-        return; // this ROM has no battery-backed SRAM
-
-    if (m_ramWrite.valid())
+    if (!ok && !m_ramSaveFailed)
     {
-        if (background && m_ramWrite.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-            return; // (the last one is still being written: the next check)
-        m_ramWrite.get(); // (a save now lands after it)
+        m_ramSaveWarning = true;
+        LogLine("[Emulator] Battery save failed; original file retained where possible");
     }
-    std::vector<uint8_t> bytes(data, data + size);
+    m_ramSaveFailed = !ok;
+}
+
+bool Emulator::FinishRamWrite(bool wait)
+{
+    if (!m_ramWrite.valid()) return true;
+    if (!wait && m_ramWrite.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return false;
+    bool ok=false;
+    try { ok=m_ramWrite.get(); }
+    catch (...) { ok=false; }
+    if (ok) m_savedRam=std::move(m_pendingRam);
+    m_pendingRam.clear();
+    RamWriteResult(ok);
+    return true;
+}
+
+bool Emulator::SaveRam(bool background)
+{
+    if (!m_romLoaded || m_gameAside || m_movieSession) return true;
+    if (!FinishRamWrite(!background)) return false;
+    const size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    const auto *data=static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    if (!size || !data) return true;
+    if (!m_ramSaveFailed && m_savedRam.size()==size && std::memcmp(m_savedRam.data(),data,size)==0)
+        return true;
+    std::vector<uint8_t> bytes(data,data+size);
     if (background)
-        m_ramWrite = std::async(std::launch::async, [platform = m_platform, name = m_romBaseName + ".srm", bytes]()
-                                { platform->WriteRomsFile(name, false, bytes.data(), bytes.size()); });
-    else
-        m_platform->WriteRomsFile(m_romBaseName + ".srm", false, bytes.data(), bytes.size());
-    m_savedRam = std::move(bytes);
+    {
+        m_pendingRam=bytes;
+        try
+        {
+            m_ramWrite=std::async(std::launch::async,[platform=m_platform,name=m_romBaseName+".srm",bytes=std::move(bytes)]()
+            { return platform->WriteRomsFile(name,false,bytes.data(),bytes.size()); });
+            return true;
+        }
+        catch (...) { m_pendingRam.clear(); RamWriteResult(false); return false; }
+    }
+    const bool ok=m_platform->WriteRomsFile(m_romBaseName+".srm",false,bytes.data(),bytes.size());
+    if (ok) m_savedRam=std::move(bytes);
+    RamWriteResult(ok);
+    return ok;
 }
 
 void Emulator::FlushRamIfChanged(bool background)
 {
-    if (!m_romLoaded || m_gameAside || m_movieSession)
-        return;
-    const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    const auto *data = static_cast<const uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    if (size == 0 || !data)
-        return;
-    if (m_savedRam.size() == size && std::memcmp(m_savedRam.data(), data, size) == 0)
-        return;
+    // Process the previous result before comparing the current SRAM.
+    // Failed snapshots are never recorded as saved; next interval retries.
     SaveRam(background);
 }
 
-void Emulator::SaveRamNow()
+bool Emulator::SaveRamNow()
 {
     std::lock_guard<std::recursive_mutex> emu(m_emuMutex);
-    FlushRamIfChanged();
+    BringGameBack();
+    return SaveRam();
 }
 
 void Emulator::LoadRam()
 {
     if (!m_romLoaded)
         return;
+    m_ramSaveFailed = false;
 
     const size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
     void *data = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -1830,20 +1861,25 @@ void Emulator::StopThumbnails()
     m_thumbInput = ThumbnailInput{};
 }
 
-void Emulator::SetGameAside()
+bool Emulator::SetGameAside()
 {
     if (m_gameAside)
-        return;
+        return true;
     if (m_romLoaded)
     {
-        SaveRam();
+        if (!SaveRam()) return false;
         const size_t size = retro_serialize_size();
         m_asideState.resize(size);
         if (size == 0 || !retro_serialize(m_asideState.data(), size))
+        {
             m_asideState.clear();
+            LogLine("[Emulator] Thumbnail skipped: could not preserve running game");
+            return false;
+        }
         retro_unload_game();
     }
     m_gameAside = true;
+    return true;
 }
 
 void Emulator::BringGameBack()
@@ -1911,7 +1947,11 @@ void Emulator::ThumbnailStep()
     const ThumbnailInput &in = m_thumbInput;
     if (!m_thumbRunning)
     {
-        SetGameAside();
+        if (!SetGameAside())
+        {
+            FinishThumbnail({}); // no busy retry loop while storage is unavailable
+            return;
+        }
         retro_game_info info{};
         info.path = in.name.c_str();
         info.data = in.rom.data();
@@ -2039,15 +2079,19 @@ void Emulator::ColorThumbnailFrame()
     m_thumbColored = true;
 }
 
-std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size)
+std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size,
+                                               std::string *from)
 {
     TileColorPack probe;
-    // As ReloadColorPack looks: the ROMs folder's, then one built in under
-    // the ROM's name, then one made for this ROM (by CRC) under any name.
+    auto found = [from](std::vector<uint8_t> bytes, const std::string &label)
+    {
+        if (from) *from = label;
+        return bytes;
+    };
+    // An explicit custom pack beside this ROM always wins.
     if (std::vector<uint8_t> bytes = platform.ReadRomsFile(name + ".vbcp", false); probe.Deserialize(bytes))
-        return bytes;
-    if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + name + ".vbcp"); probe.Deserialize(bytes))
-        return bytes;
+        return found(std::move(bytes), name + ".vbcp");
+    // A confirmed CRC/size match is stronger than a filename fallback.
     const std::vector<uint8_t> index = platform.LoadAssetBytes("colorpacks/index.txt");
     const std::string text(index.begin(), index.end());
     for (size_t start = 0; start < text.size();)
@@ -2066,8 +2110,20 @@ std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::stri
         while (!file.empty() && (file.back() == '\r' || file.back() == ' '))
             file.pop_back();
         if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + file); probe.Deserialize(bytes))
-            return bytes;
+            return found(std::move(bytes), "built-in " + file + " (ROM CRC)");
     }
+    // A bundled base-name match is useful for translations, prototypes or
+    // revisions without a recorded CRC alias. Tile hashes still determine
+    // which graphics actually receive colors; a title match cannot ensure
+    // that every revision's tiles are compatible.
+    const std::string stem = BundledPackStem(name);
+    if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + stem + ".vbcp"); probe.Deserialize(bytes))
+        return found(std::move(bytes), "built-in " + stem + ".vbcp (title)");
+    // Older/custom bundles may still use the full ROM filename.
+    if (stem != name)
+        if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + name + ".vbcp"); probe.Deserialize(bytes))
+            return found(std::move(bytes), "built-in " + name + ".vbcp");
+    // A custom pack saved under a different name, where listing is supported.
     for (const std::string &file : platform.ListRomsSubfolder(""))
     {
         if (file.size() < 6 || file.compare(file.size() - 5, 5, ".vbcp") != 0)
@@ -2076,8 +2132,9 @@ std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::stri
         uint32_t packCrc = 0, packSize = 0;
         if (TileColorPack::RomOf(bytes, packCrc, packSize) && packCrc == crc && (!packSize || packSize == size) &&
             probe.Deserialize(bytes))
-            return bytes;
+            return found(std::move(bytes), file + " (ROM CRC)");
     }
+    if (from) from->clear();
     return {};
 }
 
@@ -2092,8 +2149,7 @@ void Emulator::Shutdown()
         std::fprintf(stderr, "[Emulator] %s\n", SetCollectingUncolored(false).c_str());
     if (m_romLoaded)
         SaveRam();
-    if (m_ramWrite.valid())
-        m_ramWrite.wait(); // (a save still being written)
+    FinishRamWrite(true);
     g_audioOutput = nullptr;
     m_audioOutput.Shutdown();
 }

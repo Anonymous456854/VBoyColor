@@ -5,6 +5,7 @@
 #include <string>
 
 class EmulatorButtonMapPage;
+class TextInputPage;
 class Platform;
 
 // One game's own controls (Library: hold its card): its button mapping and,
@@ -17,10 +18,11 @@ class GameControlsPage : public MenuPage
 public:
     MenuPage *libraryPage = nullptr;
     EmulatorButtonMapPage *buttonMapPage = nullptr;
+    TextInputPage *scoreInputPage = nullptr;
 
     void Init(UiRenderer &ui, const UiMenuResources &resources) override;
-    std::string Title() const override { return "Controls for this game"; }
-    std::string Subtitle() const override { return m_title; }
+    std::string Title() const override { return "Game details"; }
+    std::string Subtitle() const override;
     void OnShow() override { Rebuild(); }
     void Update(uint32_t *buttonState, uint32_t *lastButtonState, float deltaSeconds) override;
 
@@ -29,10 +31,23 @@ public:
 
 private:
     void Rebuild();
+    void ChangeTag(int delta);
+    void ToggleFavorite();
+    void OpenScoreEditor();
+    void AcceptScoreText(const std::string &typed);
+    void ClearScore();
+    void SaveDetails(bool categoryChanged = false);
+    void UpdateDetailsLabels();
 
     const UiMenuResources *m_res = nullptr;
     Platform *m_platform = nullptr;
     std::shared_ptr<MenuList> m_list;
+    std::shared_ptr<MenuList::Entry> m_tagEntry, m_scoreEntry, m_favoriteEntry;
+    int m_tag = 0; // 0 unassigned, 1 Official, 2 Unreleased, 3 Homebrew
+    int m_score = -1; // unset or 0..100
+    bool m_favorite = false;
+    bool m_invalidScore = false;
+    bool m_focusScoreOnReturn = false;
     std::string m_game, m_title;
     bool m_rebuild = false;
 };

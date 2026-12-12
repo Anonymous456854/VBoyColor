@@ -287,9 +287,12 @@ void XrInput::Sync(XrSession session)
     // all. Not on the Quest (its Menu button always reaches the app), and
     // never a quick press there either.
     m_menuButtonPressed = readRawBool(m_menuClickAction);
+    const bool leftStickClicked = readRawBool(m_thumbstickClickAction);
+    if (leftStickClicked)
+        m_buttonStates[ButtonMapper::DeviceLeftTouch] |= ButtonMapper::ButtonMapping[ButtonMapper::EmuButton_LThumb];
 #if !defined(__ANDROID__)
     constexpr int kStickHoldFrames = 72; // ~1 s at 72-90 Hz
-    m_stickClickFrames = readRawBool(m_thumbstickClickAction) ? m_stickClickFrames + 1 : 0;
+    m_stickClickFrames = !leftStickClicked ? 0 : m_stickClickFrames < kStickHoldFrames ? m_stickClickFrames + 1 : kStickHoldFrames;
     if (m_stickClickFrames >= kStickHoldFrames)
         m_menuButtonPressed = true;
 #endif

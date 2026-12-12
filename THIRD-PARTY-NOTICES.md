@@ -1,7 +1,9 @@
 # Third-party notices
 
-VBoy Color is licensed under the GNU General Public License v3.0 (see
-`LICENSE`). It is built on, and ships with, the following work by others.
+VBoyColorQOL is licensed under the GNU General Public License v3.0 (see
+`LICENSE`). It is an independent quality-of-life fork of [VBoy Color by
+yuk27](https://github.com/yuk27/VBoyColor), and retains the original credits,
+logo artwork and support destination. It ships with the following work by others.
 Full license texts are in `licenses/` unless noted.
 
 ## Code this app grew from
@@ -17,7 +19,7 @@ logo (`assets/logo/`) is Juan's own artwork.
 
 | Component | Use | License |
 |---|---|---|
-| [Beetle VB](https://github.com/libretro/beetle-vb-libretro) (libretro's fork of Mednafen's Virtual Boy emulation) | the emulator core | GPL-2.0-or-later (`third_party/beetle-vb-libretro/COPYING`) |
+| [Beetle VB](https://github.com/libretro/beetle-vb-libretro) (libretro's fork of Mednafen's Virtual Boy emulation) | the emulator core | GPL-2.0-or-later (`third_party/beetle-vb-libretro/COPYING`; packaged as `licenses/Beetle-VB-COPYING.txt`) |
 | libretro-common (inside Beetle VB) | core interface | MIT-style (headers in `third_party/beetle-vb-libretro/libretro-common/`) |
 | [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK) loader | VR runtime access | Apache-2.0 (`licenses/Apache-2.0.txt`) |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | Vulkan API definitions | Apache-2.0 or MIT (`licenses/Vulkan-Headers.txt`) |

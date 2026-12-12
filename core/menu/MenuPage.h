@@ -13,6 +13,9 @@ struct MenuHint
 {
     UiIconId icon;
     std::string label;
+    // Optional keycap text drawn instead of an atlas icon (e.g. SEL/L3).
+    // Existing menu hints leave this empty and render unchanged.
+    std::string keycap;
 };
 
 // Base class for a single menu screen - the content right of AppMenu's
@@ -93,9 +96,32 @@ public:
     // own pages.
     void SetBackPress(std::function<void()> back) { m_menu.BackPress = std::move(back); }
     bool HasBackAction() const { return static_cast<bool>(m_menu.BackPress); }
+    // The footer shortcuts can also be clicked with a mouse or VR pointer.
+    void PressL()
+    {
+        if (m_menu.LPress)
+        {
+            const auto press = m_menu.LPress;
+            press();
+        }
+    }
+    // An extra game-specific action in the Library footer (Select / Quest left stick).
+    virtual void PressExtra() {}
+    virtual bool DismissOverlay() { return false; }
+
+    void PressR()
+    {
+        if (m_menu.RPress)
+        {
+            const auto press = m_menu.RPress;
+            press();
+        }
+    }
     // B / Y / X clicked in the hints row.
     void PressBack()
     {
+        if (DismissOverlay())
+            return;
         if (m_menu.BackPress)
         {
             const auto back = m_menu.BackPress;

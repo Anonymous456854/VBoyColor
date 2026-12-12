@@ -54,10 +54,14 @@ builds, `colorpacks.dir` in `android/local.properties` can name a folder of
 `.vbcp` files (the desktop app's `roms` folder, say, with forward slashes:
 `colorpacks.dir=C:/path/to/roms`); they're bundled too, replacing the
 repository's packs of the same name. A pack records the ROM it was made for
-(CRC-32 and size), so the game finds it whatever its ROM file is called: next
-to the ROM by name first, then built in by name, then the built-in pack made
-for this ROM (`colorpacks/index.txt`), else - on desktop - one in the `roms`
-folder. Packs made before this get their
+(CRC-32 and size), so the game can find it even if the ROM is renamed.
+An exact custom pack next to the ROM takes priority, then a built-in pack
+with a matching CRC/size (`colorpacks/index.txt`, including aliases). The
+bundled base-title fallback ignores ASCII case, punctuation and trailing
+parenthesized/bracketed tags, and recognizes alternate Innsmouth titles.
+Exact full-name custom bundles and CRC-matched packs in the ROMs folder
+remain supported. A title match does not guarantee all tiles in an altered
+ROM are compatible. Packs made before this get their
 ROM recorded the first time the game loads them by name, or with
 `tools/vbcp_rom.py PACK.vbcp ROM.vb`.
 

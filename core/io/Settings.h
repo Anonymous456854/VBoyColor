@@ -117,7 +117,7 @@ struct AppSettings
     // defaults in place) on a mismatch rather than attempting migration,
     // except from version 11, whose layout is an exact prefix of this one
     // (12 only appended selectedShadePalette) - see Settings.cpp.
-    static constexpr int kVersion = 27;
+    static constexpr int kVersion = 33;
 
     // Move Screen / Follow Head. Only OpenXrApp's quad-layer pose consumes
     // these - meaningless on the flat pc2d debug build.
@@ -188,9 +188,9 @@ struct AppSettings
     // eye's picture).
     int screen3D = static_cast<int>(Screen3D::Off);
 
-    // Version 20 (appended): look for a new VBoy Color when the app starts
-    // (About - see core/io/Updater.h).
-    bool checkForUpdates = true;
+    // Version 20 field retained for binary compatibility with saved settings.
+    // This custom fork never checks for or installs upstream updates.
+    bool checkForUpdates = false;
 
     // Version 21 (appended): the window and phone apps have put the
     // gamepad's A/B by position (ButtonMapper::MigrateGamepadAToPosition) -
@@ -224,6 +224,40 @@ struct AppSettings
 
     // Version 27 (appended): the window app's graphics chip (GpuChoice).
     int32_t gpuChoice = static_cast<int32_t>(GpuChoice::Automatic);
+
+    // Version 28 (appended): the VR app can ignore OpenXR hand-controller
+    // pointers and buttons while a USB gamepad still controls the menu.
+    // Enabled by default; does not affect the flat PC app.
+    bool vrHandControllersEnabled = true;
+
+    // Version 29 (appended): separate the physical GPA Virtual Boy pad
+    // from original Quest / standard controller bindings. New installs use
+    // standard mode until the user explicitly accepts the GPA warning.
+    bool virtualBoyControllerMode = false;
+
+    // Version 30: six library sort modes; old librarySortRecent is retained
+    // in its old position to preserve existing saved settings.
+    int32_t librarySortMode = 0;
+
+    // Version 31: set only when the first-use warning is accepted with Yes.
+    bool virtualBoyModeWarningAccepted = false;
+
+    // Version 32: vbButtons/hotkeys are the active profile. The other
+    // controller mode has its own persisted bindings, including hotkeys.
+    ButtonMapper::MappedButtons inactiveVbButtons[16]{};
+    Hotkey inactiveHotkeys[kHotkeySlots]{};
+    bool inactiveHotkeysSet = false;
+    bool inactivePaintingTools = false;
+    bool controllerProfilesInitialized = false;
+
+    // Version 33: accessibility preferences for the sidebar clock.
+    int32_t clockSize = 0; // 0: upstream Small, 1: Medium, 2: Large
+    bool clock24Hour = true;
+
+    // Windows apps initialize both profiles once, then swap only on a mode
+    // change. Existing v31 custom gameplay bindings belong to VB mode.
+    void InitializeControllerProfiles();
+    void SetControllerMode(bool enabled);
 
     // What the screen should be drawn with (Emulator::DrawScreen's tint/
     // patternIndex) - neutral while a shade palette is active, since its

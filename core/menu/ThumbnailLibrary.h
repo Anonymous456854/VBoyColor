@@ -24,15 +24,14 @@ struct AppSettings;
 // pack - and made again when any of that changes (a new pack, the game's
 // colors changed in Settings, a new version of the app's recipes).
 //
-// By default (Settings > Download box art) the cards show each game's box
-// art instead, downloaded once from libretro's thumbnail collection
-// (github.com/libretro-thumbnails) and kept in the same file - and only a
-// game without one (or with no internet) gets its title screen made, which
-// takes a lot more work than a download.
-//
-// Downloads go on while a game is played (one at a time, each made into a
-// card on a thread of its own); everything else waits for the menu: making
-// title screens, showing new cards, writing the file.
+// Library cover priority:
+//   1. A matching user-owned roms/BoxArt/<ROM filename stem>.png/.jpg/.jpeg
+//   2. Optional libretro remote cover, only when Download box art is ON
+//   3. Generated square Virtual Boy title-screen fallback.
+// "Make thumbnails again" only rebuilds generated screens; manual images
+// and stored game tags/scores are never changed.
+// Cover images are decoded off-thread. Everything else waits for the menu:
+// generating title screens, showing new cards, writing the cache.
 //
 // Everything else here runs on the render thread (Android's file access
 // needs it); the emulation itself runs on the emulator's own thread.
@@ -40,7 +39,12 @@ class ThumbnailLibrary
 {
 public:
     static constexpr uint32_t kWidth = Emulator::kPreviewWidth;
-    static constexpr uint32_t kHeight = Emulator::kPreviewHeight;
+    static constexpr uint32_t kHeight = kWidth; // Square 384x384 cover textures
+
+    enum class Tag { None = 0, Official, Unreleased, Homebrew };
+    enum class SortMode { Az = 0, Recent, Official, Unreleased, Homebrew, Score, Count };
+    static const char *TagLabel(Tag tag);
+    static const char *SortLabel(SortMode mode);
 
     struct Game
     {
@@ -52,6 +56,14 @@ public:
         bool ready = false;   // `texture` shows its thumbnail (or box art)
         bool showingBox = false; // ...its box art
         int order = 0;           // its place A-Z (the ROMs folder's order)
+        Tag tag = Tag::None;
+        Tag defaultTag = Tag::None; // computed once at ROM scan, never written automatically
+        int score = -1; // Unrated; 0..100 otherwise
+        bool favorite = false;
+        std::string searchName; // ASCII-folded filename, built once on scan
+        bool searchMatches = true;
+        std::string metadataId; // content fingerprint, independent of filename
+        bool identityChecked = false;
         bool failed = false;  // it couldn't be made
         UiImageHandle texture;
     };
@@ -60,6 +72,9 @@ public:
     // Reads the ROMs folder again. Saved thumbnails show over the next
     // frames; missing or outdated ones get made while the menu is open.
     void Rescan();
+    // Flush work using old paths before the desktop changes folder roots.
+    bool PrepareFolderChange();
+    void ReloadFolders(bool gamesChanged);
     // Once per app frame, outside rendering (it uploads textures). allowed:
     // the menu is open - thumbnails are only made (and shown, and saved)
     // then; box art downloads either way.
@@ -89,8 +104,19 @@ public:
     void RebuildAll();
     // The games A-Z, or the last played first (then the rest A-Z) - the
     // order Games() lists them in.
-    void SetSortRecent(bool recent);
-    bool IsSortRecent() const { return m_sortRecent; }
+    void SetSortMode(SortMode mode);
+    void SetSearch(const std::string &query);
+    const std::string &Search() const { return m_search; }
+    SortMode GetSortMode() const { return m_sortMode; }
+    void SetSortRecent(bool recent) { SetSortMode(recent ? SortMode::Recent : SortMode::Az); }
+    bool IsSortRecent() const { return m_sortMode == SortMode::Recent; }
+    // Dedicated Recently played sidebar page. Uses the existing recent.txt
+    // history, without changing the Library's saved sort choice.
+    void SetRecentView(bool enabled);
+    bool IsRecentView() const { return m_recentView; }
+    void EnsureMetadataIdentity(const std::string &name);
+    void SetMetadata(const std::string &name, Tag tag, int score, bool favorite, bool categoryChanged = true);
+    bool MetadataSaveFailed() const { return m_metadataDirty; }
     // Only the games with a color pack. Which ones have one is known from
     // last time, and checked again (one game a frame while the menu's open)
     // - so a new pack shows its game within a moment.
@@ -104,7 +130,7 @@ public:
     // Box art instead of title screens (downloaded as needed).
     void SetBoxArt(bool boxArt);
     // Box art is being downloaded right now.
-    bool Downloading() const { return !m_downloading.empty() || m_card.valid(); }
+    bool Downloading() const { return m_card.valid() || !m_downloading.empty(); }
     // A thumbnail is being made right now.
     bool Making() const { return !m_making.empty(); }
     // Games still to check or make (0: all done) - not counting those
@@ -120,6 +146,12 @@ private:
     };
     void LoadArchive();
     void SaveArchive();
+    void LoadMetadata();
+    bool SaveMetadata();
+    void LoadRecent();
+    bool m_metadataDirty = false;
+    bool m_metadataReadFailed = false;
+    void ApplyMetadataIdentity(Game &game, const std::string &id);
     // Starts checking the next game waiting (see m_check): whether it has a
     // pack, and what its title screen would be made from.
     void CheckNext();
@@ -128,8 +160,8 @@ private:
     // What a game's card should show: its box art (box mode, and it has
     // one), else its title screen - nullptr if neither is here yet.
     const Saved *ShownFor(const std::string &name, bool &box) const;
-    // Box art: the next game's download, and a finished one (made into a
-    // card off the render thread - see m_card).
+    // Manual covers load first; optional remote covers download only when
+    // no matching user file exists (converted off the render thread).
     void DownloadNext();
     void FinishCard();
     // A game's card should show its box art: box art's on, and it has (or
@@ -161,7 +193,13 @@ private:
     void NotePlayed(const std::string &name);
     std::vector<std::string> m_recent;
     std::string m_lastPlayed;
-    bool m_sortRecent = false;
+    SortMode m_sortMode = SortMode::Az;
+    std::string m_search;
+    bool m_recentView = false; // only show games actually played
+    struct Metadata { Tag tag = Tag::None; int score = -1; bool favorite = false; bool hasTagOverride = false; };
+    std::unordered_map<std::string, Metadata> m_metadata;
+    // Manual covers by exact ROM filename stem (png/jpg/jpeg).
+    std::unordered_map<std::string, std::string> m_localBoxPaths;
     int m_version = 0;
 
     // Only the games with a pack: the others are sorted after them, past
@@ -175,16 +213,21 @@ private:
     std::deque<std::string> m_packQueue; // games whose pack is still to check (only while m_onlyPacks)
     bool m_resort = false;
 
-    bool m_boxArt = false;
-    std::string m_downloading;            // the game whose box art is downloading
-    std::vector<std::string> m_noBoxArt;  // games with none to get (this session)
-    bool m_downloadsUnavailable = false;  // (the platform can't download)
-    // A downloaded picture being made into a card (decoded, fitted, encoded
-    // as PNG) on a thread of its own, so a game being played never stutters.
+    // After the final local/network cover has been processed, stop scanning
+    // the entire ROM list every frame. Reset on rescan and toggles.
+    bool m_coverScanExhausted = false;
+    bool m_waitingForCover = false; // no eligible title-screen checks until a cover/queue change
+    bool m_boxArt = true; // remote downloads enabled; manual files ALWAYS show
+    bool m_downloadsUnavailable = false;
+    std::string m_downloading; // remote request in progress
+    std::vector<std::string> m_noBoxArt; // local/remote missing or invalid this session
+    // A cover being converted off-thread. The source marker ensures a
+    // downloaded cover can never replace a manually supplied one.
     struct Card
     {
         std::string name;
-        std::vector<uint8_t> png; // empty: it wasn't a picture
+        std::vector<uint8_t> png; // empty: failed to load
+        bool manual = false;
     };
     std::future<Card> m_card;
 
@@ -199,6 +242,7 @@ private:
         bool packOnly = false; // only whether it has a pack (CheckPackNext)
         bool read = false;     // its ROM could be read
         bool hasPack = false;
+        std::string identity;
         std::string key;       // what its title screen would be made from
         Emulator::ThumbnailInput input;
     };
@@ -206,5 +250,7 @@ private:
     std::future<Checked> m_check;
     bool m_checkIsPack = false;
     std::optional<Checked> m_toMake; // checked, its title screen to make once the worker's free
-    std::future<void> m_saving;      // the file being written (SaveArchive)
+    std::future<bool> m_saving;      // the file being written (SaveArchive)
+    int m_archiveRetryDelay = 0;
+    bool m_discardDownload = false;
 };

@@ -12,7 +12,6 @@
 #include "io/GameControls.h"
 #include "menu/pages/MoveScreenPage.h"
 #include "menu/pages/FolderPage.h"
-#include "menu/pages/AboutPage.h"
 #include "menu/pages/AchievementsPage.h"
 #include "menu/pages/TextInputPage.h"
 #include "menu/pages/HotkeysPage.h"
@@ -31,8 +30,8 @@ struct AppSettings;
 class Platform;
 
 // Top-level menu system: a sidebar on the left (the VBoy Color logo, the
-// pages - Library, Resume, Save states, Settings, About - then Close game and
-// Quit where they apply, and the clock)
+// pages - Resume, Close game when available, Library, Recents, Save states,
+// Achievements, Settings, Quit where available, and the clock)
 // and the current page right of it, with the button hints along the bottom.
 // The focus is either in the sidebar (Up/Down pick a page, which shows
 // right away; A/Right go into it) or in the page (Left at its edge, or B,
@@ -56,13 +55,12 @@ public:
     enum SidebarItem
     {
         SidebarResume,
+        SidebarCloseGame, // (while a game runs: back to the library, nothing running)
         SidebarLibrary,
+        SidebarRecentlyPlayed,
         SidebarSaveStates,
         SidebarAchievements,
         SidebarSettings,
-        SidebarAbout,
-        SidebarCloseGame, // (while a game runs: back to the library, nothing running)
-        SidebarSupport,   // (a coffee, and Yuno's Adventure)
         SidebarQuit,      // (where the app can close itself - Platform::CanQuit)
         SidebarCount
     };
@@ -149,11 +147,11 @@ public:
             m_currentPage->OnShow();
         m_open = true;
     }
-    void Hide() { m_open = false; }
+    void Hide() { m_open = false; m_saveConfirmationSeconds = 0.0f; }
     void ToggleOpen()
     {
         if (m_open)
-            m_open = false;
+            Hide();
         else
             Show();
     }
@@ -199,6 +197,8 @@ public:
     // menu - one showing already is replaced (an achievement's waits).
     void ShowNotice(const std::string &caption, const std::string &title, const std::string &text, UiIconId icon,
                     float seconds = 2.5f);
+    // Successful state saves are a quiet, menu-only confirmation.
+    void ShowSaveConfirmation(int slot);
 
 private:
     class Sidebar;
@@ -246,13 +246,13 @@ private:
     int m_logoTries = 0;
 
     LibraryPage m_libraryPage;
+    LibraryPage m_recentPage{true}; // shared covers/history; separate sidebar focus/scroll
     SaveStatesPage m_saveStatesPage;
     SettingsPage m_settingsPage;
     EmulatorButtonMapPage m_emulatorButtonMapPage;
     MoveScreenPage m_moveScreenPage;
     FolderPage m_folderPage;
     GameControlsPage m_gameControlsPage;
-    AboutPage m_aboutPage;
     AchievementsPage m_achievementsPage;
     TextInputPage m_textInputPage;
     HotkeysPage m_hotkeysPage;
@@ -260,11 +260,9 @@ private:
     GameControls m_gameControls;
 
     ThumbnailLibrary m_thumbnails;
-    // A newer VBoy Color: checked once a few seconds after the start (if
-    // Settings say so - About has the switch), or from About.
+    // Retained only for build-version classification in the development log
+    // setting; no update checks or installation actions are exposed.
     Updater m_updater;
-    float m_sinceStart = 0.0f;
-    bool m_autoChecked = false;
 
     MenuPage *m_currentPage = nullptr;
     MenuPage *m_nextPage = nullptr;
@@ -296,6 +294,11 @@ private:
         bool secondaryDown = false, secondaryWasDown = false; // the mouse's right button
         float heldSeconds = 0;  // how long it's been held still
         bool longFired = false; // a long press was reported for this press
+        // VR only: D-pad/stick navigation must not be instantly cancelled
+        // by hand tremor of a resting Quest laser. Adapted from
+        // yuk27/VBoyColor PR #16; does not affect desktop mouse pointers.
+        bool navHeld = false;
+        float navX = 0.0f, navY = 0.0f;
     } m_pointer;
     int m_sidebarHover = -1;
     // The hints row's hints, where they were last drawn (clickable).
@@ -326,7 +329,6 @@ private:
         bool replaceable = false; // (see AppNotice)
     } m_notice;
     // A newer VBoy Color turned up on the check at start: tell once.
-    bool m_updateNoticeShown = false;
     // Notices of the app's own waiting to show (ShowNotice).
     struct AppNotice
     {
@@ -337,10 +339,14 @@ private:
     std::deque<AppNotice> m_appNotices;
     bool m_noticeQuickIn = false;
     UiImageHandle m_noticeTexture;
+    std::string m_saveConfirmationText;
+    float m_saveConfirmationSeconds = 0.0f;
+    float m_saveConfirmationWidth = 0.0f;
     float m_menuScale = kMenuScale; // see SetMenuScale
     std::string m_versionLine1, m_versionLine2;
 
     int m_batteryPercent = -1;
+    std::string m_glyphSubtitle, m_glyphRomName;
     bool m_open = true;
     uint32_t m_suppressedMenuButtons[3]{};
     float m_visibility = 1.0f; // see IsVisible/GetVisibility - starts matching m_open, no animation at boot

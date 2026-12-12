@@ -51,7 +51,7 @@ namespace
 
     // The sidebar's pages.
     constexpr float kNavTop = 46.0f;
-    constexpr float kNavPitch = 18.0f; // (room for Close game, Support and Quit above the clock)
+    constexpr float kNavPitch = 18.0f; // sidebar rows compact automatically when About is removed
     constexpr float kNavSubtitleExtra = 7.0f; // (Resume shows the game under it)
     constexpr float kNavIconSize = 10.0f;
     // A notice over the game (an achievement unlocked), in the menu's logical units.
@@ -66,6 +66,7 @@ namespace
     };
     constexpr FontSpec kFonts[] = {
         {&UiMenuResources::titleFont, true, kTitleFontSize},
+        {&UiMenuResources::clockMediumFont, true, 10.0f},
         {&UiMenuResources::bodyFont, false, kBodyFontSize},
         {&UiMenuResources::bodyBoldFont, true, kBodyFontSize},
         {&UiMenuResources::cardFont, false, kCardFontSize},
@@ -86,7 +87,7 @@ namespace
         return centerY - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font);
     }
 
-    std::string CurrentTimeString()
+    std::string CurrentTimeString(bool use24Hour)
     {
         const std::time_t t = std::time(nullptr);
         std::tm tmv{};
@@ -95,8 +96,18 @@ namespace
 #else
         localtime_r(&t, &tmv);
 #endif
-        char buf[6]; // "HH:MM\0"
-        std::snprintf(buf, sizeof(buf), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+        if (use24Hour)
+        {
+            char buf[6];
+            std::snprintf(buf, sizeof(buf), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+            return buf;
+        }
+        // Local 12-hour clock with an explicit AM/PM marker. Avoid %p
+        // so the label is consistent across Windows and headset locales.
+        const int hour12 = tmv.tm_hour % 12 == 0 ? 12 : tmv.tm_hour % 12;
+        char buf[16]; // e.g. "12:07 AM"
+        std::snprintf(buf, sizeof(buf), "%d:%02d %s", hour12, tmv.tm_min,
+                      tmv.tm_hour < 12 ? "AM" : "PM");
         return buf;
     }
 
@@ -192,11 +203,16 @@ void AppMenu::Initialize(UiRenderer &ui, VkFormat targetFormat, Emulator &emulat
     m_resources.settings = &settings;
     // The window app's hotkeys start as their defaults (once - after that
     // they're the player's, cleared ones too).
-    if (mappingProfile == ButtonMappingProfile::Desktop && !settings.hotkeysSet)
+    if (mappingProfile == ButtonMappingProfile::Desktop)
     {
-        for (int i = 0; i < kHotkeySlots; ++i)
-            settings.hotkeys[i] = i < kHotkeyActionCount ? DefaultHotkey(static_cast<HotkeyAction>(i)) : Hotkey{};
-        settings.hotkeysSet = true;
+        auto defaults = [](Hotkey (&keys)[kHotkeySlots], bool &isSet) {
+            if (isSet) return;
+            for (int i = 0; i < kHotkeySlots; ++i)
+                keys[i] = i < kHotkeyActionCount ? DefaultHotkey(static_cast<HotkeyAction>(i)) : Hotkey{};
+            isSet = true;
+        };
+        defaults(settings.hotkeys, settings.hotkeysSet);
+        defaults(settings.inactiveHotkeys, settings.inactiveHotkeysSet);
     }
     m_resources.buttonMappingProfile = mappingProfile;
     m_resources.passthroughSupported = passthroughSupported;
@@ -246,6 +262,10 @@ void AppMenu::SetMenuScale(UiRenderer &ui, float scale)
     ui.ResizeRenderTexture(m_noticeTexture, static_cast<uint32_t>(kNoticeWidth * m_menuScale),
                            static_cast<uint32_t>(kNoticeHeight * m_menuScale));
     LoadFonts(ui, true);
+    m_glyphSubtitle.clear();
+    m_glyphRomName.clear();
+    m_libraryPage.InvalidateGridLabels();
+    m_recentPage.InvalidateGridLabels();
     LoadLogo(ui); // (in case it didn't load the first time)
     RebuildLogo(ui);
 }
@@ -329,9 +349,9 @@ void AppMenu::RebuildLogo(UiRenderer &ui)
 
 void AppMenu::InitPages(UiRenderer &ui)
 {
-    MenuPage *pages[] = {&m_libraryPage,      &m_saveStatesPage, &m_settingsPage, &m_emulatorButtonMapPage,
-                         &m_moveScreenPage,   &m_folderPage,     &m_gameControlsPage, &m_aboutPage,
-                         &m_achievementsPage, &m_textInputPage,  &m_hotkeysPage,      &m_supportPage};
+    MenuPage *pages[] = {&m_libraryPage,      &m_recentPage, &m_saveStatesPage, &m_settingsPage, &m_emulatorButtonMapPage,
+                         &m_moveScreenPage,   &m_folderPage,     &m_gameControlsPage, &m_achievementsPage,
+                         &m_textInputPage,    &m_hotkeysPage,    &m_supportPage};
     for (MenuPage *page : pages)
     {
         page->Navigate = [this](MenuPage *target, int dir) { StartTransition(target, dir); };
@@ -339,17 +359,17 @@ void AppMenu::InitPages(UiRenderer &ui)
     }
 
     m_libraryPage.sidebarItem = SidebarLibrary;
+    m_recentPage.sidebarItem = SidebarRecentlyPlayed;
     m_saveStatesPage.sidebarItem = SidebarSaveStates;
     m_settingsPage.sidebarItem = SidebarSettings;
     m_emulatorButtonMapPage.sidebarItem = SidebarSettings;
     m_moveScreenPage.sidebarItem = SidebarSettings;
     m_folderPage.sidebarItem = SidebarSettings;
     m_gameControlsPage.sidebarItem = SidebarLibrary;
-    m_aboutPage.sidebarItem = SidebarAbout;
     m_achievementsPage.sidebarItem = SidebarAchievements;
     m_textInputPage.sidebarItem = SidebarAchievements;
     m_hotkeysPage.sidebarItem = SidebarSettings;
-    m_supportPage.sidebarItem = SidebarSupport;
+    m_supportPage.sidebarItem = SidebarSettings; // reached through Settings > Support
 
     // Cross-page links
     m_settingsPage.emulatorButtonMapPage = &m_emulatorButtonMapPage;
@@ -358,18 +378,30 @@ void AppMenu::InitPages(UiRenderer &ui)
     m_moveScreenPage.settingsPage = &m_settingsPage;
     m_settingsPage.folderPage = &m_folderPage;
     m_settingsPage.hotkeysPage = &m_hotkeysPage;
+    m_settingsPage.supportPage = &m_supportPage;
+    m_recentPage.gameControlsPage = &m_gameControlsPage;
     m_hotkeysPage.settingsPage = &m_settingsPage;
     m_libraryPage.gameControlsPage = &m_gameControlsPage;
+    m_libraryPage.searchInputPage = &m_textInputPage;
     m_gameControlsPage.libraryPage = &m_libraryPage;
     m_gameControlsPage.buttonMapPage = &m_emulatorButtonMapPage;
+    m_gameControlsPage.scoreInputPage = &m_textInputPage;
     m_folderPage.settingsPage = &m_settingsPage;
     m_achievementsPage.textInput = &m_textInputPage;
     // A kind's folder changed: the games folder's games, and the settings
     // written where they now live.
+    m_folderPage.beforeChange = [this](DataKind kind)
+    {
+        // Finish writes using the old location before changing folder roots.
+        if ((kind == DataKind::Games || kind == DataKind::Saves) && m_resources.emulator &&
+            !m_resources.emulator->SaveRamNow()) return false;
+        return (kind != DataKind::Games && kind != DataKind::Settings) ||
+               !m_resources.thumbnails || m_resources.thumbnails->PrepareFolderChange();
+    };
     m_folderPage.onChanged = [this](DataKind kind)
     {
-        if (kind == DataKind::Games && m_resources.thumbnails)
-            m_resources.thumbnails->Rescan();
+        if ((kind == DataKind::Games || kind == DataKind::Settings) && m_resources.thumbnails)
+            m_resources.thumbnails->ReloadFolders(kind == DataKind::Games);
         if ((kind == DataKind::Games || kind == DataKind::Settings) && m_resources.settings && m_resources.platform)
             m_resources.settings->Save(*m_resources.platform);
     };
@@ -379,11 +411,14 @@ void AppMenu::InitPages(UiRenderer &ui)
         page->Init(ui, m_resources);
         page->SetLeftEdge([this]() { FocusSidebar(); });
     }
-    // The sidebar's own pages: B goes back to the game (or the sidebar).
-    for (MenuPage *page : {static_cast<MenuPage *>(&m_libraryPage), static_cast<MenuPage *>(&m_saveStatesPage),
-                           static_cast<MenuPage *>(&m_achievementsPage), static_cast<MenuPage *>(&m_settingsPage),
-                           static_cast<MenuPage *>(&m_aboutPage), static_cast<MenuPage *>(&m_supportPage)})
+    // The sidebar's own pages: B goes back to the game (or sidebar).
+    for (MenuPage *page : {static_cast<MenuPage *>(&m_libraryPage), static_cast<MenuPage *>(&m_recentPage),
+                           static_cast<MenuPage *>(&m_saveStatesPage), static_cast<MenuPage *>(&m_achievementsPage),
+                           static_cast<MenuPage *>(&m_settingsPage)})
         page->SetBackPress([this]() { BackFromPage(); });
+    // Support is now a child of Settings, not a sidebar entry.
+    m_supportPage.SetBackPress([this]() { StartTransition(&m_settingsPage, -1); });
+    m_supportPage.SetLeftEdge([this]() { StartTransition(&m_settingsPage, -1); });
 }
 
 // -----------------------------------------------------------------------
@@ -395,16 +430,14 @@ MenuPage *AppMenu::PageFor(int item)
     {
     case SidebarLibrary:
         return &m_libraryPage;
+    case SidebarRecentlyPlayed:
+        return &m_recentPage;
     case SidebarSaveStates:
         return &m_saveStatesPage;
     case SidebarAchievements:
         return &m_achievementsPage;
     case SidebarSettings:
         return &m_settingsPage;
-    case SidebarAbout:
-        return &m_aboutPage;
-    case SidebarSupport:
-        return &m_supportPage;
     default:
         return nullptr;
     }
@@ -452,6 +485,17 @@ void AppMenu::StartTransition(MenuPage *target, int dir, bool vertical)
     }
     if (target == m_currentPage)
         return;
+    // Both grids share one ordered game array; avoid drawing old contents
+    // with the new page's sort order during a transition.
+    if ((m_currentPage == &m_libraryPage || m_currentPage == &m_recentPage) &&
+        (target == &m_libraryPage || target == &m_recentPage))
+    {
+        m_currentPage->SetFocused(false);
+        m_currentPage = target;
+        target->OnShow();
+        target->SetFocused(!m_sidebarFocus);
+        return;
+    }
     m_nextPage = target;
     m_transitionDir = dir;
     m_transitionVertical = vertical;
@@ -515,8 +559,12 @@ void AppMenu::ActivateSidebar(bool pressedA)
 
 void AppMenu::CloseGame()
 {
-    if (!m_resources.emulator || !m_resources.emulator->CloseGame())
+    if (!m_resources.emulator) return;
+    if (!m_resources.emulator->CloseGame())
+    {
+        if (m_resources.emulator->HasGame()) ShowNotice("Storage", "Close canceled - save failed", "Check the Saves folder", UiIconId::Save, 6.0f);
         return;
+    }
     // The library, nothing running.
     m_sidebarCursor = SidebarLibrary;
     GoTo(&m_libraryPage, -1);
@@ -532,8 +580,11 @@ void AppMenu::Quit()
     if (!m_resources.platform || !m_resources.platform->CanQuit())
         return;
     // (the game's battery save now - the rest is written as on any close)
-    if (m_resources.emulator && m_resources.emulator->HasGame())
-        m_resources.emulator->SaveRamNow();
+    if (m_resources.emulator && m_resources.emulator->HasGame() && !m_resources.emulator->SaveRamNow())
+    {
+        ShowNotice("Storage", "Quit canceled - save failed", "Check the Saves folder", UiIconId::Save, 6.0f);
+        return;
+    }
     if (m_resources.settings)
         m_resources.settings->Save(*m_resources.platform);
     m_resources.platform->RequestQuit();
@@ -580,8 +631,7 @@ float AppMenu::SidebarItemHeight(int item) const
 {
     if (!SidebarVisible(item))
         return 0.0f;
-    return kNavPitch + ((item == SidebarResume && SidebarEnabled(SidebarResume)) ||
-                                (item == SidebarAbout && m_updater.UpdateAvailable()) || item == m_confirmItem
+    return kNavPitch + ((item == SidebarResume && SidebarEnabled(SidebarResume)) || item == m_confirmItem
                             ? kNavSubtitleExtra
                             : 0.0f);
 }
@@ -604,6 +654,18 @@ void AppMenu::HandlePointer(float deltaSeconds)
         p.lastY = p.y;
     }
     bool moved = p.present && (std::abs(p.x - p.lastX) > 0.01f || std::abs(p.y - p.lastY) > 0.01f);
+    // VR-only adaptation of yuk27/VBoyColor#16: a stationary controller
+    // always jitters slightly. After stick/D-pad navigation, let the
+    // highlight stay on that selection until the laser deliberately moves
+    // away (12 logical menu units, roughly 2 degrees).
+    if (m_resources.buttonMappingProfile == ButtonMappingProfile::Vr && p.navHeld)
+    {
+        constexpr float kNavRelease = 12.0f;
+        if (!p.present || std::hypot(p.x - p.navX, p.y - p.navY) > kNavRelease)
+            p.navHeld = false;
+        else
+            moved = false;
+    }
     bool clicked = p.present && p.down && !p.wasDown;
     const bool pressedNow = clicked; // (the moment it's pressed, whatever a laser's click waits for)
     bool longPressed = p.present && p.secondaryDown && !p.secondaryWasDown; // (the mouse's right button)
@@ -694,7 +756,7 @@ void AppMenu::HandlePointer(float deltaSeconds)
 
     if (py >= kMenuHeight - kHintsHeight)
     {
-        // The hints are buttons too: B, Y and X.
+        // Footer hints can also be clicked, including the Library's L/R.
         for (const HintRect &hint : m_hintRects)
         {
             if (!clicked || p.x < hint.x0 || p.x > hint.x1)
@@ -713,6 +775,12 @@ void AppMenu::HandlePointer(float deltaSeconds)
                 TargetPage()->PressY();
             else if (hint.icon == UiIconId::ButtonX && !m_sidebarFocus && TargetPage())
                 TargetPage()->PressX();
+            else if (hint.icon == UiIconId::MapTriggerRight && !m_sidebarFocus && TargetPage())
+                TargetPage()->PressR();
+            else if (hint.icon == UiIconId::MapTriggerLeft && !m_sidebarFocus && TargetPage())
+                TargetPage()->PressL();
+            else if (hint.icon == UiIconId::MapSelect && !m_sidebarFocus && TargetPage())
+                TargetPage()->PressExtra();
         }
         return;
     }
@@ -742,7 +810,9 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
 {
     // The game playing's own button mapping, if it has one (read when the game changes).
     if (m_resources.platform && m_resources.emulator)
-        m_gameControls.SetGame(*m_resources.platform, m_resources.emulator->RomName());
+        m_gameControls.SetGame(*m_resources.platform, m_resources.emulator->RomName(),
+            m_resources.buttonMappingProfile == ButtonMappingProfile::Phone ||
+            !m_resources.settings || m_resources.settings->virtualBoyControllerMode);
 
     // Per-bit, not all-or-nothing: releasing one of two suppressed buttons
     // must free it up again even while the other is still held.
@@ -767,7 +837,10 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
     // RetroAchievements: its web requests, and its notices over the game.
     if (m_resources.emulator)
         m_resources.emulator->GetAchievements().Update(deltaSeconds, !m_open && m_resources.emulator->HasGame());
+    if (m_resources.emulator && m_resources.emulator->TakeRamSaveWarning())
+        ShowNotice("Storage", "Battery save failed", "Check Settings > Folders > Saves", UiIconId::Save, 6.0f);
     UpdateNotice(deltaSeconds);
+    m_saveConfirmationSeconds = m_open ? std::max(0.0f, m_saveConfirmationSeconds - deltaSeconds) : 0.0f;
 
     // (Close game / Quit asked: forgotten after a while, or with the sidebar left)
     if (m_confirmItem >= 0)
@@ -775,32 +848,6 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
         m_confirmSeconds -= deltaSeconds;
         if (m_confirmSeconds <= 0.0f || !m_open || !m_sidebarFocus || m_sidebarCursor != m_confirmItem)
             m_confirmItem = -1;
-    }
-
-    // A newer VBoy Color: one look a few seconds in (a development build
-    // only when asked - see Updater).
-    m_updater.Update();
-    m_sinceStart += deltaSeconds;
-    if (!m_autoChecked && m_sinceStart > 3.0f)
-    {
-        if (!m_resources.settings || !m_resources.settings->checkForUpdates || m_updater.IsDevBuild() || !m_updater.Supported())
-            m_autoChecked = true;
-        else
-        {
-            m_updater.Check();
-            m_autoChecked = m_updater.GetState() != Updater::State::Idle; // (else the download slot was busy - next frame)
-        }
-    }
-    // ... and when that check finds one, a notice says so (once).
-    if (m_autoChecked && !m_updateNoticeShown && m_updater.GetState() == Updater::State::Available && !m_updater.IsDevBuild())
-    {
-        m_updateNoticeShown = true;
-        Achievements::Notice notice;
-        notice.caption = "Update available";
-        notice.title = "VBoy Color " + m_updater.LatestName() + " is out";
-        notice.text = "About > Update installs it";
-        notice.seconds = 7.0f;
-        m_appNotices.push_back({std::move(notice), UiIconId::Load, false});
     }
 
     if (m_open && m_pendingPage)
@@ -821,6 +868,7 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
         m_pointer.wasDown = m_pointer.down;
         m_pointer.scroll = 0.0f;
         m_pointer.pressed = m_pointer.dragging = false;
+        m_pointer.navHeld = false;
         return; // closed - no page should react to input meant for gameplay
     }
 
@@ -839,12 +887,28 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
         }
     }
 
+    // Only in VBoyColorVR: navigation wins over tiny Quest laser movement.
+    // This deliberately does not alter mouse hover in VBoyColor.exe.
+    if (m_resources.buttonMappingProfile == ButtonMappingProfile::Vr)
+    {
+        using namespace ButtonMapper;
+        const uint32_t nav = ButtonMapping[EmuButton_Up] | ButtonMapping[EmuButton_Down] |
+                             ButtonMapping[EmuButton_Left] | ButtonMapping[EmuButton_Right];
+        if ((buttonStates[0] | buttonStates[1] | buttonStates[2]) & nav)
+        {
+            m_pointer.navHeld = true;
+            m_pointer.navX = m_pointer.x;
+            m_pointer.navY = m_pointer.y;
+        }
+    }
+    const bool wasOpen = m_open;
     HandlePointer(deltaSeconds);
 
-    const bool wasOpen = m_open;
-    if (m_sidebarFocus)
+    // A pointer action may have resumed gameplay. Do not update the old
+    // menu again with the same input, but still apply suppression below.
+    if (m_open && m_sidebarFocus)
         m_sidebarMenu.Update(buttonStates, lastButtonStates, deltaSeconds);
-    else if (m_transitionState <= 0.0f && m_currentPage)
+    else if (m_open && m_transitionState <= 0.0f && m_currentPage)
     {
         m_currentPage->Update(buttonStates, lastButtonStates, deltaSeconds);
         if (m_sidebarFocus) // (it moved to the sidebar meanwhile)
@@ -864,9 +928,19 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
 
     // (the subtitle may name a game - its glyphs baked before drawing)
     if (m_ui && TargetPage())
-        m_ui->EnsureGlyphsForText(m_resources.cardFont, TargetPage()->Subtitle());
-    if (m_ui && m_resources.emulator)
-        m_ui->EnsureGlyphsForText(m_resources.captionFont, m_resources.emulator->RomName() + "\xE2\x80\xA6");
+    {
+        const std::string subtitle = TargetPage()->Subtitle();
+        if (subtitle != m_glyphSubtitle)
+        {
+            m_ui->EnsureGlyphsForText(m_resources.cardFont, subtitle);
+            m_glyphSubtitle = subtitle;
+        }
+    }
+    if (m_ui && m_resources.emulator && m_resources.emulator->RomName() != m_glyphRomName)
+    {
+        m_glyphRomName = m_resources.emulator->RomName();
+        m_ui->EnsureGlyphsForText(m_resources.captionFont, m_glyphRomName + "\xE2\x80\xA6");
+    }
 }
 
 void AppMenu::ApplyGameplayInputSuppression(uint32_t buttonStates[3]) const
@@ -910,10 +984,10 @@ std::vector<MenuHint> AppMenu::CurrentHints() const
         return {};
     std::vector<MenuHint> hints = page->Hints();
     // On the sidebar's own pages B goes back to the game.
-    const bool topLevel = page == &m_libraryPage || page == &m_saveStatesPage || page == &m_achievementsPage ||
-                          page == &m_settingsPage || page == &m_aboutPage || page == &m_supportPage;
+    const bool topLevel = page == &m_libraryPage || page == &m_recentPage || page == &m_saveStatesPage || page == &m_achievementsPage ||
+                          page == &m_settingsPage || page == &m_supportPage;
     for (MenuHint &hint : hints)
-        if (hint.icon == UiIconId::ButtonB && topLevel && game)
+        if (hint.icon == UiIconId::ButtonB && topLevel && game && hint.label != "Cancel")
             hint.label = "Resume";
     return hints;
 }
@@ -922,20 +996,82 @@ void AppMenu::DrawHints(UiRenderer &ui)
 {
     const float lineY = kMenuHeight - kHintsHeight;
     ui.DrawQuad(kContentX - 2.0f, lineY, kContentRight - kContentX + 4.0f, 0.6f, kMenuLineColor);
-    constexpr float kIcon = 10.0f, kIconGap = 3.0f, kGroupGap = 9.0f;
+    constexpr float kIcon = 10.0f;
     const float centerY = lineY + kHintsHeight / 2.0f + 0.5f;
-    const UiFontHandle font = m_resources.cardFont;
+    const auto hints = CurrentHints();
+    UiFontHandle font = m_resources.cardFont;
+    float iconGap = 3.0f, groupGap = 9.0f;
+
+    // Full Library shortcuts can include "High to low score", plus Edit.
+    // Fit all five hints inside the 282-unit content area while keeping
+    // their real pointer hitboxes aligned with their visible text.
+    const auto requiredWidth = [&](UiFontHandle textFont)
+    {
+        float width = 0.0f;
+        for (const MenuHint &hint : hints)
+        {
+            const float iconWidth = hint.keycap.empty()
+                ? kIcon : std::max(19.0f, ui.GetTextWidth(m_resources.cardBoldFont, hint.keycap) + 7.0f);
+            width += iconWidth + iconGap + ui.GetTextWidth(textFont, hint.label) + groupGap;
+        }
+        return hints.empty() ? 0.0f : width - groupGap;
+    };
+    const float availableWidth = kContentRight - kContentX - 2.0f;
+    if (requiredWidth(font) > availableWidth)
+        groupGap = 5.0f; // keep the normal font if tighter grouping is enough
+    if (requiredWidth(font) > availableWidth)
+        font = m_resources.captionFont;
+    if (requiredWidth(font) > availableWidth)
+    {
+        iconGap = 2.0f;
+        groupGap = 3.0f;
+    }
+
     float x = kContentX;
     m_hintRects.clear();
-    for (const MenuHint &hint : CurrentHints())
+    for (const MenuHint &hint : hints)
     {
         const float x0 = x;
-        m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
-        x += kIcon + kIconGap;
+        // Shoulder shortcuts need visible letter keycaps, not the mapping
+        // screen's symbolic L/R trigger icons. Make these unmistakably R/L
+        // while reusing their icon IDs for clickable footer hit-testing.
+        if (!hint.keycap.empty())
+        {
+            // Wider, readable SEL for the physical Virtual Boy Select,
+            // or L3 when normal controller mode uses a left stick click.
+            // The same MapSelect hint ID keeps pointer-click Edit working.
+            const UiFontHandle keyFont = m_resources.cardBoldFont;
+            const float keyW = std::max(19.0f, ui.GetTextWidth(keyFont, hint.keycap) + 7.0f);
+            constexpr float keyH = 10.0f;
+            ui.DrawQuadRounded(x, centerY - keyH / 2.0f, keyW, keyH,
+                               kMenuTextColor, 3.5f);
+            const float labelW = ui.GetTextWidth(keyFont, hint.keycap);
+            ui.DrawText(keyFont, hint.keycap, x + (keyW - labelW) / 2.0f,
+                        TextY(ui, keyFont, centerY), 1.0f, kMenuSidebarColor);
+            x += keyW + iconGap;
+        }
+        else if (hint.icon == UiIconId::MapTriggerLeft || hint.icon == UiIconId::MapTriggerRight)
+        {
+            // A/B's atlas artwork has built-in transparent padding. Match
+            // its visible 8px diameter rather than filling the 10px slot.
+            constexpr float kKeycapDiameter = 8.0f;
+            ui.DrawQuadRounded(x + (kIcon - kKeycapDiameter) / 2.0f,
+                               centerY - kKeycapDiameter / 2.0f,
+                               kKeycapDiameter, kKeycapDiameter, kMenuTextColor, kKeycapDiameter / 2.0f);
+            const char *letter = hint.icon == UiIconId::MapTriggerRight ? "R" : "L";
+            const UiFontHandle keyFont = m_resources.captionFont;
+            const float textW = ui.GetTextWidth(keyFont, letter);
+            ui.DrawText(keyFont, letter, x + (kIcon - textW) / 2.0f,
+                        TextY(ui, keyFont, centerY), 1.0f, kMenuSidebarColor);
+        }
+        else
+            m_icons.Draw(ui, hint.icon, x, centerY - kIcon / 2.0f, kIcon, 1.0f, kMenuTextColor);
+        if (hint.keycap.empty())
+            x += kIcon + iconGap;
         ui.DrawText(font, hint.label, x, TextY(ui, font, centerY), 1.0f, kMenuDimTextColor);
         x += ui.GetTextWidth(font, hint.label);
         m_hintRects.push_back({hint.icon, x0 - 2.0f, x + 2.0f});
-        x += kGroupGap;
+        x += groupGap;
     }
 }
 
@@ -958,7 +1094,7 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
     else
     {
         // (no logo: the name, the version under it - not over each other)
-        ui.DrawText(m_resources.bodyBoldFont, "VBoy Color", kLogoX, TextY(ui, m_resources.bodyBoldFont, kLogoY + 3.0f), 1.0f,
+        ui.DrawText(m_resources.bodyBoldFont, "VBoyColorQOL", kLogoX, TextY(ui, m_resources.bodyBoldFont, kLogoY + 3.0f), 1.0f,
                     kMenuTextColor);
         const std::string version = m_versionLine2.empty() ? m_versionLine1 : m_versionLine1 + "  " + m_versionLine2;
         ui.DrawText(m_resources.captionFont, version, kLogoX, TextY(ui, m_resources.captionFont, kLogoY + 14.0f), 1.0f,
@@ -979,6 +1115,11 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         ui.DrawText(m_resources.captionFont, m_versionLine2, textX, TextY(ui, m_resources.captionFont, logoCenter + 4.5f),
                     1.0f, kMenuDimTextColor);
     }
+    // Retain the original credited logo and distinguish this fork with a
+    // small QOL wordmark in the otherwise unused space above the stripe.
+    if (textX != kLogoX)
+        ui.DrawText(m_resources.captionBoldFont, "QOL", kLogoX, TextY(ui, m_resources.captionBoldFont, kLogoY + kLogoHeight + 2.5f),
+                    1.0f, kMenuSelectionColor);
     // A thin stripe in the logo's colors.
     {
         constexpr float kStripeY = 35.0f, kStripeH = 1.2f, kSegment = 14.0f;
@@ -988,12 +1129,12 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
     }
 
     // The pages.
-    static constexpr const char *kNames[SidebarCount] = {"Resume", "Library",    "Save states", "Achievements", "Settings",
-                                                         "About",  "Close game", "Support",     "Quit"};
-    // (Support: a cup of coffee, drawn - see SupportPage::DrawCoffeeCup)
-    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume,   UiIconId::RomList, UiIconId::SaveSlot,
-                                                      UiIconId::Trophy,   UiIconId::Settings, UiIconId::Header,
-                                                      UiIconId::Back,     UiIconId::None,     UiIconId::Exit};
+    // Recents uses the regular sidebar font; Close game sits next to Resume.
+    static constexpr const char *kNames[SidebarCount] = {"Resume", "Close game", "Library", "Recents",
+                                                         "Save states", "Achievements", "Settings", "Quit"};
+    static constexpr UiIconId kIcons[SidebarCount] = {UiIconId::Resume, UiIconId::Back, UiIconId::RomList,
+                                                      UiIconId::ResetView, UiIconId::SaveSlot, UiIconId::Trophy,
+                                                      UiIconId::Settings, UiIconId::Exit};
     const int active = TargetPage() ? TargetPage()->sidebarItem : -1;
     for (int i = 0; i < SidebarCount; ++i)
     {
@@ -1018,12 +1159,18 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         else if (i == m_sidebarHover)
             ui.DrawQuadRounded(5.0f, y - 3.0f, 76.0f, h, kMenuHighlightColor, 5.0f);
         const XrColor4f color = (cursor || on) ? kMenuSelectionColor : enabled ? kMenuTextColor : WithAlpha(kMenuDimTextColor, 0.6f);
-        if (i == SidebarSupport)
-            SupportPage::DrawCoffeeCup(ui, 12.0f, y, kNavIconSize, color);
-        else
-            m_icons.Draw(ui, kIcons[i], 12.0f, y, kNavIconSize, 1.0f, color);
-        const UiFontHandle font = (cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont;
-        ui.DrawText(font, kNames[i], 27.0f, TextY(ui, font, y + kNavIconSize / 2.0f), 1.0f, color);
+        m_icons.Draw(ui, kIcons[i], 12.0f, y, kNavIconSize, 1.0f, color);
+        // "Achievements" is longer than the other page titles and needs
+        // the smaller card font to stay inside the 86-unit sidebar.
+        const UiFontHandle font =
+            i == SidebarAchievements ? ((cursor || on) ? m_resources.cardBoldFont : m_resources.cardFont) :
+                                       ((cursor || on) ? m_resources.bodyBoldFont : m_resources.bodyFont);
+        // Both Resume's game name and the two-step Close game/Quit
+        // confirmation add a second line. Move the title up slightly to
+        // give each subtitle breathing room inside its selected row.
+        const bool twoLines = i == m_confirmItem || (i == SidebarResume && enabled);
+        const float titleCenterY = y + (twoLines ? 4.0f : kNavIconSize / 2.0f);
+        ui.DrawText(font, kNames[i], 27.0f, TextY(ui, font, titleCenterY), 1.0f, color);
         if (i == SidebarResume && enabled)
         {
             // The game it goes back to.
@@ -1033,23 +1180,49 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
                 shown.pop_back();
             if (shown != game)
                 shown += "\xE2\x80\xA6";
-            ui.DrawText(m_resources.captionFont, shown, 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
+            // Keep the game name above the Resume highlight's lower
+            // border, just like the Close game/Quit confirmation subtitle.
+            ui.DrawText(m_resources.captionFont, shown, 27.0f, TextY(ui, m_resources.captionFont, y + 12.5f), 1.0f,
                         kMenuDimTextColor);
         }
         if (i == m_confirmItem)
-            ui.DrawText(m_resources.captionFont, "Press again", 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
-                        kMenuSelectionColor);
-        if (i == SidebarAbout && m_updater.UpdateAvailable())
-            ui.DrawText(m_resources.captionFont, "Update available", 27.0f, TextY(ui, m_resources.captionFont, y + 15.0f), 1.0f,
-                        kMenuSelectionColor);
+        {
+            // Previously centered at y+15, where it collided with the
+            // highlighted row's lower border. Move it inside the fill.
+            ui.DrawText(m_resources.captionFont, "Press again", 27.0f,
+                        TextY(ui, m_resources.captionFont, y + 12.5f), 1.0f, kMenuSelectionColor);
+        }
     }
 
-    // The clock (and battery).
-    std::string status = CurrentTimeString();
-    if (m_batteryPercent >= 0 && m_batteryPercent <= 100)
-        status += "  \xC2\xB7  Battery " + std::to_string(m_batteryPercent) + "%";
-    ui.DrawText(m_resources.captionFont, status, kLogoX, TextY(ui, m_resources.captionFont, kMenuHeight - 10.0f), 1.0f,
-                kMenuDimTextColor);
+    const AppSettings *settings = m_resources.settings;
+    const int clockSize = settings ? std::clamp(settings->clockSize, 0, 2) : 0;
+    const std::string clock = CurrentTimeString(!settings || settings->clock24Hour);
+    const std::string battery = m_batteryPercent >= 0 && m_batteryPercent <= 100
+        ? "Battery " + std::to_string(m_batteryPercent) + "%" : std::string();
+    // Small is the original upstream clock (caption font, muted color,
+    // original baseline). Retain the combined battery line when it fits.
+    if (clockSize == 0)
+    {
+        const std::string status = battery.empty() ? clock : clock + "  \xC2\xB7  " + battery;
+        if (ui.GetTextWidth(m_resources.captionFont, status) <= kSidebarWidth - kLogoX - 3.0f)
+            ui.DrawText(m_resources.captionFont, status, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 10.0f), 1.0f, kMenuDimTextColor);
+        else
+        {
+            ui.DrawText(m_resources.captionFont, clock, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 15.0f), 1.0f, kMenuDimTextColor);
+            ui.DrawText(m_resources.captionFont, battery, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 5.5f), 1.0f, kMenuDimTextColor);
+        }
+    }
+    else
+    {
+        const UiFontHandle font = clockSize == 1 ? m_resources.clockMediumFont : m_resources.titleFont;
+        ui.DrawText(font, clock, kLogoX, TextY(ui, font, kMenuHeight - 18.0f), 1.0f, kMenuTextColor);
+        if (!battery.empty())
+            ui.DrawText(m_resources.captionFont, battery, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 5.5f), 1.0f, kMenuDimTextColor);
+    }
 }
 
 void AppMenu::RenderContent(UiRenderer &ui)
@@ -1079,6 +1252,14 @@ void AppMenu::RenderContent(UiRenderer &ui)
 
     DrawHints(ui);
     DrawSidebar(ui);
+    if (m_open && m_saveConfirmationSeconds > 0.0f)
+    {
+        constexpr float h = 12.0f;
+        const float x = kContentRight - m_saveConfirmationWidth, y = kContentBottom - h - 2.0f;
+        ui.DrawQuadRounded(x, y, m_saveConfirmationWidth, h, kMenuCardColor, 4.0f);
+        ui.DrawText(m_resources.captionFont, m_saveConfirmationText, x + 5.0f,
+                    TextY(ui, m_resources.captionFont, y + h / 2.0f), 1.0f, kMenuSelectionColor);
+    }
 
     // Where the laser points.
     if (m_pointer.present && m_pointer.drawDot)
@@ -1288,9 +1469,13 @@ bool AppMenu::RunHotkeyAction(HotkeyAction action)
         if (game)
         {
             const bool saved = emulator->SaveState(slot);
-            m_saveStatesPage.RefreshSavePreview();
-            ShowNotice("Save state", saved ? "Saved to slot " + std::to_string(slot) : "Couldn't save to slot " + std::to_string(slot),
-                       gameName, UiIconId::Save);
+            if (saved)
+            {
+                m_saveStatesPage.RefreshSavePreview();
+                ShowSaveConfirmation(slot);
+            }
+            else
+                ShowNotice("Save state", "Couldn't save to slot " + std::to_string(slot), gameName, UiIconId::Save);
         }
         return true;
     case HotkeyAction::LoadState:
@@ -1299,10 +1484,7 @@ bool AppMenu::RunHotkeyAction(HotkeyAction action)
             if (!emulator->SaveStateExists(slot))
                 ShowNotice("Save state", "Slot " + std::to_string(slot) + " is empty", gameName, UiIconId::Load);
             else if (emulator->LoadState(slot))
-            {
-                Hide();
-                ShowNotice("Save state", "Loaded slot " + std::to_string(slot), gameName, UiIconId::Load);
-            }
+                Hide(); // success resumes silently, just like Load in the menu
             else
                 ShowNotice("Save state", "Couldn't load slot " + std::to_string(slot), gameName, UiIconId::Load);
         }
@@ -1361,6 +1543,16 @@ void AppMenu::TakeScreenshot()
                    UiIconId::FlatScreen, 3.5f);
     else
         ShowNotice("Screenshot", "Saved", name, UiIconId::FlatScreen);
+}
+
+void AppMenu::ShowSaveConfirmation(int slot)
+{
+    if (!m_open || !m_ui)
+        return; // no success overlay while playing
+    m_saveConfirmationText = "Saved - Slot " + std::to_string(slot);
+    m_ui->EnsureGlyphsForText(m_resources.captionFont, m_saveConfirmationText);
+    m_saveConfirmationWidth = m_ui->GetTextWidth(m_resources.captionFont, m_saveConfirmationText) + 10.0f;
+    m_saveConfirmationSeconds = 2.0f;
 }
 
 void AppMenu::ShowNotice(const std::string &caption, const std::string &title, const std::string &text, UiIconId icon,

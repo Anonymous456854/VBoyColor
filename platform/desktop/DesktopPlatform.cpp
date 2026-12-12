@@ -14,6 +14,8 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
+#include <limits>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +27,70 @@
 
 namespace
 {
+    // Stage the complete file in the same directory. Never truncate a
+    // valid destination before a successful write, flush and close.
+    bool AtomicWriteFile(const std::filesystem::path &path, const void *data, size_t size)
+    {
+        if (size && !data) return false;
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec) return false;
+#ifdef _WIN32
+        static std::atomic<unsigned long> sequence{0};
+        std::filesystem::path temp;
+        HANDLE file = INVALID_HANDLE_VALUE;
+        for (int attempt=0; attempt<32; ++attempt)
+        {
+            temp = path;
+            temp += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(sequence++);
+            file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file != INVALID_HANDLE_VALUE) break;
+            if (GetLastError()!=ERROR_FILE_EXISTS && GetLastError()!=ERROR_ALREADY_EXISTS) return false;
+        }
+        if (file == INVALID_HANDLE_VALUE) return false;
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        size_t at=0;
+        bool ok=true;
+        while (at<size)
+        {
+            const DWORD chunk=static_cast<DWORD>(std::min<size_t>(size-at, 1024u*1024u));
+            DWORD written=0;
+            if (!WriteFile(file,bytes+at,chunk,&written,nullptr) || written!=chunk)
+            { ok=false; break; }
+            at+=written;
+        }
+        LARGE_INTEGER actual{};
+        if (ok) ok=GetFileSizeEx(file,&actual) && actual.QuadPart>=0 &&
+                    static_cast<uint64_t>(actual.QuadPart)==size && FlushFileBuffers(file);
+        const bool closed=CloseHandle(file)!=0;
+        ok=ok && closed;
+        if (ok) ok=MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+        if (!ok) DeleteFileW(temp.c_str());
+        return ok;
+#else
+        // Desktop POSIX path: unique temp file, fsync, then same-directory
+        // rename. Native Android uses a different storage provider.
+        std::string pattern=path.string()+".tmp-XXXXXX";
+        int fd=mkstemp(pattern.data());
+        if (fd<0) return false;
+        const auto *bytes=static_cast<const uint8_t *>(data);
+        size_t at=0;
+        bool ok=true;
+        while (at<size)
+        {
+            const ssize_t n=write(fd,bytes+at,std::min<size_t>(size-at,1024u*1024u));
+            if (n<=0) { ok=false; break; }
+            at+=static_cast<size_t>(n);
+        }
+        if (ok) ok=fsync(fd)==0;
+        if (close(fd)!=0) ok=false;
+        if (ok) ok=std::rename(pattern.c_str(),path.c_str())==0;
+        if (!ok) unlink(pattern.c_str());
+        return ok;
+#endif
+    }
+
     std::string ToLower(std::string s)
     {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c)
@@ -99,6 +165,7 @@ DesktopPlatform::DesktopPlatform(const char *settingsFileName) : m_settingsFileN
         m_exePath = ToU8(exe);
 #endif
     LoadFolders();
+    MigrateLegacySaves();
     // What an update moved aside (the exe that was running then).
     for (std::filesystem::directory_iterator it(U8(m_appFolder), cwdEc), end; !cwdEc && it != end; it.increment(cwdEc))
     {
@@ -163,6 +230,35 @@ std::string DesktopPlatform::FolderOf(DataKind kind) const
     return *sub ? games + "/" + sub : games;
 }
 
+void DesktopPlatform::MigrateLegacySaves()
+{
+    // Custom save locations remain untouched. Only migrate legacy .srm
+    // files in the default games root, with no destructive overwrite.
+    if (!m_folders[static_cast<int>(DataKind::Saves)].empty()) return;
+    const auto root = U8(FolderOf(DataKind::Games));
+    const auto saves = U8(FolderOf(DataKind::Saves));
+    std::error_code ec;
+    if (!std::filesystem::is_directory(root, ec)) return;
+    std::filesystem::create_directories(saves, ec);
+    if (ec) return;
+    for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code fileEc;
+        if (!it->is_regular_file(fileEc) || ToLower(ToU8(it->path().extension())) != ".srm") continue;
+        const auto dest = saves / it->path().filename();
+        if (std::filesystem::exists(dest, fileEc) || fileEc) continue;
+        // Move on the same filesystem. On Windows MoveFileW refuses
+        // existing destinations atomically, including a second app racing.
+#if defined(_WIN32)
+        if (!MoveFileW(it->path().c_str(), dest.c_str()))
+            std::fprintf(stderr, "[Saves] Could not migrate %s; original retained.\n", ToU8(it->path()).c_str());
+#else
+        if (std::filesystem::copy_file(it->path(), dest, std::filesystem::copy_options::none, fileEc))
+            std::filesystem::remove(it->path(), fileEc);
+#endif
+    }
+}
+
 std::string DesktopPlatform::PathFor(const std::string &fileName, bool inStatesDir) const
 {
     const DataKind kind = DataKindOf(fileName, inStatesDir);
@@ -172,19 +268,24 @@ std::string DesktopPlatform::PathFor(const std::string &fileName, bool inStatesD
 bool DesktopPlatform::WriteRomsFile(const std::string &fileName, bool inStatesDir, const void *data, size_t size)
 {
     const std::filesystem::path path = U8(PathFor(fileName, inStatesDir));
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-        return false;
-    out.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-    return static_cast<bool>(out);
+    const bool ok=AtomicWriteFile(path,data,size);
+    if (!ok) std::fprintf(stderr,"[Storage] Write failed: %s\n",fileName.c_str());
+    return ok;
 }
 
 std::vector<uint8_t> DesktopPlatform::ReadRomsFile(const std::string &fileName, bool inStatesDir)
 {
-    std::ifstream in(U8(PathFor(fileName, inStatesDir)), std::ios::binary);
+    const auto path = U8(PathFor(fileName, inStatesDir));
+    std::ifstream in(path, std::ios::binary);
+    if (!in && DataKindOf(fileName, inStatesDir) == DataKind::Saves && m_folders[static_cast<int>(DataKind::Saves)].empty())
+    {
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec) && !ec)
+        {
+            in.clear();
+            in.open(U8(FolderOf(DataKind::Games)) / U8(fileName), std::ios::binary);
+        }
+    }
     if (!in)
         return {};
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -193,7 +294,10 @@ std::vector<uint8_t> DesktopPlatform::ReadRomsFile(const std::string &fileName, 
 bool DesktopPlatform::RomsFileExists(const std::string &fileName, bool inStatesDir) const
 {
     std::error_code ec;
-    return std::filesystem::exists(U8(PathFor(fileName, inStatesDir)), ec) && !ec;
+    if (std::filesystem::exists(U8(PathFor(fileName, inStatesDir)), ec) && !ec) return true;
+    return !ec && DataKindOf(fileName, inStatesDir) == DataKind::Saves &&
+           m_folders[static_cast<int>(DataKind::Saves)].empty() &&
+           std::filesystem::exists(U8(FolderOf(DataKind::Games)) / U8(fileName), ec) && !ec;
 }
 
 std::vector<std::string> DesktopPlatform::ListRomsSubfolder(const std::string &subfolder) const
@@ -237,12 +341,10 @@ void DesktopPlatform::LoadFolders()
 
 bool DesktopPlatform::SaveFolders() const
 {
-    std::string text = "# VBoy Color's folders (Settings > Folders) - empty: the default place\n";
+    std::string text = "# VBoyColorQOL's folders (Settings > Folders) - empty: the default place\n";
     for (int i = 0; i < kDataKindCount; ++i)
         text += std::string(kFolderKeys[i]) + "=" + m_folders[i] + "\n";
-    std::ofstream out(U8(m_appFolder) / kFoldersFile, std::ios::binary | std::ios::trunc);
-    out << text;
-    return static_cast<bool>(out);
+    return AtomicWriteFile(U8(m_appFolder) / kFoldersFile,text.data(),text.size());
 }
 
 std::string DesktopPlatform::DataFolderLabel(DataKind kind) const
@@ -280,7 +382,7 @@ std::vector<std::pair<std::string, std::string>> DesktopPlatform::FolderPlaces()
     if (const char *home = std::getenv("HOME"))
         places.push_back({"Your home folder", home});
 #endif
-    places.push_back({"VBoy Color's folder", m_appFolder});
+    places.push_back({"VBoyColorQOL's folder", m_appFolder});
     return places;
 }
 
@@ -350,19 +452,29 @@ namespace
                     continue;
                 std::filesystem::path backup = target;
                 backup += ".bak";
-                std::filesystem::remove(backup, fileEc);
-                std::filesystem::rename(target, backup, fileEc);
-                if (fileEc)
-                    continue;
+                // Preserve the current target until its replacement is durable.
+                // Copy the backup first rather than moving the target away.
+                std::ifstream prior(target,std::ios::binary);
+                if (!prior) return -1;
+                const std::vector<uint8_t> oldBytes((std::istreambuf_iterator<char>(prior)),{});
+                if (prior.bad() || oldBytes.size()!=std::filesystem::file_size(target,fileEc) || fileEc) return -1;
+                prior.close();
+                if (!AtomicWriteFile(backup,oldBytes.data(),oldBytes.size())) return -1;
             }
-            if (std::filesystem::copy_file(it->path(), target, fileEc))
-            {
-                // (with the original's time, so the copy isn't "newer" than it)
-                std::error_code timeEc;
-                std::filesystem::last_write_time(target, std::filesystem::last_write_time(it->path(), timeEc), timeEc);
-                ++copied;
-            }
+            std::ifstream in(it->path(),std::ios::binary);
+            if (!in) return -1;
+            const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),{});
+            if (in.bad() || bytes.size()!=std::filesystem::file_size(it->path(),fileEc) || fileEc) return -1;
+            in.close();
+            if (!AtomicWriteFile(target,bytes.data(),bytes.size())) return -1;
+            // Preserve the original's time so the copy isn't considered newer.
+            std::error_code timeEc;
+            const auto stamp=std::filesystem::last_write_time(it->path(),timeEc);
+            if (!timeEc) std::filesystem::last_write_time(target,stamp,timeEc);
+            ++copied;
         }
+        // Missing old directories are normal on a fresh installation.
+        if (ec && ec!=std::errc::no_such_file_or_directory) return -1;
         return copied;
     }
 
@@ -430,8 +542,9 @@ std::string DesktopPlatform::SetDataFolder(DataKind kind, const std::string &pat
     if (!SaveFolders())
     {
         m_folders[k] = old;
-        return "Couldn't save the choice next to VBoy Color - nothing changed";
+        return "Couldn't save the choice next to VBoyColorQOL - nothing changed";
     }
+    if (kind == DataKind::Games || kind == DataKind::Saves) MigrateLegacySaves();
     return Copied(copied, kind);
 }
 
@@ -824,7 +937,7 @@ void DesktopPlatform::ShowLogWindow(bool show)
     }
     if (!AllocConsole())
         return;
-    SetConsoleTitleW(L"VBoy Color - log");
+    SetConsoleTitleW(L"VBoyColorQOL - log");
     FILE *f = nullptr;
     freopen_s(&f, "CONOUT$", "w", stdout);
     freopen_s(&f, "CONOUT$", "w", stderr);
@@ -835,7 +948,7 @@ void DesktopPlatform::ShowLogWindow(bool show)
     if (HWND console = GetConsoleWindow())
         if (HMENU menu = GetSystemMenu(console, FALSE))
             DeleteMenu(menu, SC_CLOSE, MF_BYCOMMAND);
-    std::printf("VBoy Color's log - Settings > Log window closes it.\n");
+    std::printf("VBoyColorQOL's log - Settings > Log window closes it.\n");
 }
 #endif
 
@@ -846,7 +959,7 @@ void DesktopPlatform::ShowFatalError(const std::string &message)
     std::wstring wide(length > 0 ? length : 1, L'\0');
     if (length > 0)
         MultiByteToWideChar(CP_UTF8, 0, message.c_str(), -1, wide.data(), length);
-    MessageBoxW(nullptr, wide.c_str(), L"VBoy Color", MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, wide.c_str(), L"VBoyColorQOL", MB_OK | MB_ICONERROR);
 #else
     std::fprintf(stderr, "%s\n", message.c_str());
 #endif
