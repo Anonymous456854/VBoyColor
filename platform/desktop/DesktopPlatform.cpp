@@ -341,7 +341,7 @@ void DesktopPlatform::LoadFolders()
 
 bool DesktopPlatform::SaveFolders() const
 {
-    std::string text = "# VBoyColorQOL's folders (Settings > Folders) - empty: the default place\n";
+    std::string text = "# VBoy Color's folders (Settings > Folders) - empty: the default place\n";
     for (int i = 0; i < kDataKindCount; ++i)
         text += std::string(kFolderKeys[i]) + "=" + m_folders[i] + "\n";
     return AtomicWriteFile(U8(m_appFolder) / kFoldersFile,text.data(),text.size());
@@ -382,7 +382,7 @@ std::vector<std::pair<std::string, std::string>> DesktopPlatform::FolderPlaces()
     if (const char *home = std::getenv("HOME"))
         places.push_back({"Your home folder", home});
 #endif
-    places.push_back({"VBoyColorQOL's folder", m_appFolder});
+    places.push_back({"VBoy Color's folder", m_appFolder});
     return places;
 }
 
@@ -542,7 +542,7 @@ std::string DesktopPlatform::SetDataFolder(DataKind kind, const std::string &pat
     if (!SaveFolders())
     {
         m_folders[k] = old;
-        return "Couldn't save the choice next to VBoyColorQOL - nothing changed";
+        return "Couldn't save the choice next to VBoy Color - nothing changed";
     }
     if (kind == DataKind::Games || kind == DataKind::Saves) MigrateLegacySaves();
     return Copied(copied, kind);
@@ -937,7 +937,7 @@ void DesktopPlatform::ShowLogWindow(bool show)
     }
     if (!AllocConsole())
         return;
-    SetConsoleTitleW(L"VBoyColorQOL - log");
+    SetConsoleTitleW(L"VBoy Color - log");
     FILE *f = nullptr;
     freopen_s(&f, "CONOUT$", "w", stdout);
     freopen_s(&f, "CONOUT$", "w", stderr);
@@ -948,7 +948,7 @@ void DesktopPlatform::ShowLogWindow(bool show)
     if (HWND console = GetConsoleWindow())
         if (HMENU menu = GetSystemMenu(console, FALSE))
             DeleteMenu(menu, SC_CLOSE, MF_BYCOMMAND);
-    std::printf("VBoyColorQOL's log - Settings > Log window closes it.\n");
+    std::printf("VBoy Color's log - Settings > Log window closes it.\n");
 }
 #endif
 
@@ -959,7 +959,7 @@ void DesktopPlatform::ShowFatalError(const std::string &message)
     std::wstring wide(length > 0 ? length : 1, L'\0');
     if (length > 0)
         MultiByteToWideChar(CP_UTF8, 0, message.c_str(), -1, wide.data(), length);
-    MessageBoxW(nullptr, wide.c_str(), L"VBoyColorQOL", MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, wide.c_str(), L"VBoy Color", MB_OK | MB_ICONERROR);
 #else
     std::fprintf(stderr, "%s\n", message.c_str());
 #endif

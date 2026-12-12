@@ -78,7 +78,7 @@ int main(int argc, char **argv)
         } });
     exitPollingThread.detach();
 
-    std::printf("VBoyColorQOL VR starting...\n");
+    std::printf("VBoy Color VR starting...\n");
 
     // Gamepads (an Xbox pad and the like) - GLFW's joystick API, no window:
     // what the Quest app gets from Android's input events.
@@ -86,7 +86,7 @@ int main(int argc, char **argv)
     glfwInitHint(GLFW_JOYSTICK_HAT_BUTTONS, GLFW_FALSE);
     const bool gamepads = glfwInit() == GLFW_TRUE;
     if (!gamepads)
-        std::fprintf(stderr, "VBoyColorQOL VR: no gamepad support (glfwInit failed)\n");
+        std::fprintf(stderr, "VBoy Color VR: no gamepad support (glfwInit failed)\n");
 
     // Its own settings file: the flat VBoyColor.exe uses the same States
     // folder, with keys where this app has Touch controller inputs.
@@ -106,12 +106,12 @@ int main(int argc, char **argv)
         OpenXrApp::InitInfo info;
         info.platform = &platform;
         app.Initialize(info);
-        std::printf("VBoyColorQOL VR initialized OK\n");
+        std::printf("VBoy Color VR initialized OK\n");
     }
     catch (const std::exception &ex)
     {
-        std::fprintf(stderr, "VBoyColorQOL VR: init failed: %s\n", ex.what());
-        DesktopPlatform::ShowFatalError(std::string("VBoyColorQOL VR couldn't start: ") + ex.what() +
+        std::fprintf(stderr, "VBoy Color VR: init failed: %s\n", ex.what());
+        DesktopPlatform::ShowFatalError(std::string("VBoy Color VR couldn't start: ") + ex.what() +
                                         "\n\nIt needs a PC VR runtime (Quest Link / Air Link, Virtual Desktop or SteamVR) "
                                         "running, and a headset connected.");
         return 1;
@@ -127,7 +127,7 @@ int main(int argc, char **argv)
             app.PollEvents(exitRenderLoop, requestRestart);
             if (exitRenderLoop)
             {
-                std::printf("VBoyColorQOL VR: exitRenderLoop requested\n");
+                std::printf("VBoy Color VR: exitRenderLoop requested\n");
                 break;
             }
 
@@ -150,7 +150,7 @@ int main(int argc, char **argv)
         }
         catch (const std::exception &ex)
         {
-            std::fprintf(stderr, "VBoyColorQOL VR: render loop failed: %s\n", ex.what());
+            std::fprintf(stderr, "VBoy Color VR: render loop failed: %s\n", ex.what());
             exitCode = 1;
             break;
         }
@@ -159,7 +159,7 @@ int main(int argc, char **argv)
     app.Shutdown();
     if (gamepads)
         glfwTerminate();
-    std::printf("VBoyColorQOL VR exiting\n");
+    std::printf("VBoy Color VR exiting\n");
     if (platform.RestartRequested())
         platform.Relaunch(); // (an update - see Updater)
     return exitCode;

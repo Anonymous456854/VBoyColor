@@ -9,7 +9,7 @@ This is the first public beta of VBoyColorQOL, version `v1.0.0-beta.12.5`. It is
 
 ## Download and setup
 
-Get the Windows x64 ZIP from [this fork's releases](https://github.com/Anonymous456854/VBoyColor/releases). Development artifacts are available through [GitHub Actions](https://github.com/Anonymous456854/VBoyColor/actions). The executable filenames remain `VBoyColor.exe` and `VBoyColorVR.exe` for compatibility with existing installations and the emergency recovery script.
+Get the Windows x64 ZIP from [this fork's releases](https://github.com/Anonymous456854/VBoyColorQOL/releases). Development artifacts are available through [GitHub Actions](https://github.com/Anonymous456854/VBoyColorQOL/actions). The executable filenames remain `VBoyColor.exe` and `VBoyColorVR.exe` for compatibility with existing installations and the emergency recovery script. The apps retain the original VBoy Color logo, window titles and in-app branding; VBoyColorQOL is the name of this independent fork and release package.
 
 1. Extract the entire ZIP into a writable folder. Do not run the program from inside the archive.
 2. Put your legally obtained `.vb` ROMs in `roms/`. Keep the supplied `colorpacks/` folder.

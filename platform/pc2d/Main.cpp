@@ -341,7 +341,7 @@ namespace
 #endif
             if (!emulator.LoadRom(path.string(), path.stem().string()))
             {
-                std::fprintf(stderr, "VBoyColorQOL: couldn't load %s\n", utf8Path.c_str());
+                std::fprintf(stderr, "VBoy Color: couldn't load %s\n", utf8Path.c_str());
                 return false;
             }
             settings.ApplyGameColors(platform, emulator.RomName(), emulator.RomCrc()); // this game's colors
@@ -350,7 +350,7 @@ namespace
         }
         catch (const std::exception &ex)
         {
-            std::fprintf(stderr, "VBoyColorQOL: couldn't load %s (%s)\n", utf8Path.c_str(), ex.what());
+            std::fprintf(stderr, "VBoy Color: couldn't load %s (%s)\n", utf8Path.c_str(), ex.what());
             return false;
         }
     }
@@ -375,7 +375,7 @@ namespace
             std::string error;
             if (!TasMovie::Parse(bytes, movie, error))
             {
-                std::fprintf(stderr, "VBoyColorQOL: %s: %s\n", utf8Path.c_str(), error.c_str());
+                std::fprintf(stderr, "VBoy Color: %s: %s\n", utf8Path.c_str(), error.c_str());
                 return false;
             }
             const std::vector<RomEntry> roms = platform.ScanRoms();
@@ -391,7 +391,7 @@ namespace
             }
             if (!rom)
             {
-                std::fprintf(stderr, "VBoyColorQOL: the run is for %s - put its ROM in the roms folder\n", movie.gameName.c_str());
+                std::fprintf(stderr, "VBoy Color: the run is for %s - put its ROM in the roms folder\n", movie.gameName.c_str());
                 return false;
             }
             if (!emulator.LoadRom(rom->fullPath, rom->name, &movie.frames))
@@ -404,7 +404,7 @@ namespace
         }
         catch (const std::exception &ex)
         {
-            std::fprintf(stderr, "VBoyColorQOL: couldn't play %s (%s)\n", utf8Path.c_str(), ex.what());
+            std::fprintf(stderr, "VBoy Color: couldn't play %s (%s)\n", utf8Path.c_str(), ex.what());
             return false;
         }
     }
@@ -465,7 +465,7 @@ int main(int argc, char **argv)
     glfwInitHint(GLFW_JOYSTICK_HAT_BUTTONS, GLFW_FALSE);
     if (!glfwInit())
     {
-        DesktopPlatform::ShowFatalError("VBoyColorQOL couldn't start: glfwInit failed.");
+        DesktopPlatform::ShowFatalError("VBoy Color couldn't start: glfwInit failed.");
         return 1;
     }
     // (the text fields' Copy and Paste - see DesktopPlatform::getClipboard)
@@ -478,10 +478,10 @@ int main(int argc, char **argv)
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
-    GLFWwindow *window = glfwCreateWindow(windowWidth, windowHeight, "VBoyColorQOL", nullptr, nullptr);
+    GLFWwindow *window = glfwCreateWindow(windowWidth, windowHeight, "VBoy Color", nullptr, nullptr);
     if (!window)
     {
-        DesktopPlatform::ShowFatalError("VBoyColorQOL couldn't open its window (glfwCreateWindow failed).");
+        DesktopPlatform::ShowFatalError("VBoy Color couldn't open its window (glfwCreateWindow failed).");
         glfwTerminate();
         return 1;
     }
@@ -626,7 +626,7 @@ int main(int argc, char **argv)
         VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         CheckVk(vkCreateFence(renderer.GetDevice(), &fenceInfo, nullptr, &acquireFence), "vkCreateFence");
 
-        std::printf("VBoyColorQOL running (%ux%u)\n", extent.width, extent.height);
+        std::printf("VBoy Color running (%ux%u)\n", extent.width, extent.height);
         if (!startRom.empty())
         {
 #if defined(_WIN32)
@@ -714,9 +714,9 @@ int main(int argc, char **argv)
             }
             // While a run plays: how far it is, in the title bar.
             {
-                static std::string shownTitle = "VBoyColorQOL";
+                static std::string shownTitle = "VBoy Color";
                 size_t frame = 0, total = 0;
-                std::string title = "VBoyColorQOL";
+                std::string title = "VBoy Color";
                 if (emulator.MoviePlaying(frame, total))
                 {
                     const int seconds = static_cast<int>(frame / 50.27), length = static_cast<int>(total / 50.27);
@@ -1086,8 +1086,8 @@ int main(int argc, char **argv)
     }
     catch (const std::exception &ex)
     {
-        std::fprintf(stderr, "VBoyColorQOL: %s\n", ex.what());
-        DesktopPlatform::ShowFatalError(std::string("VBoyColorQOL stopped: ") + ex.what() +
+        std::fprintf(stderr, "VBoy Color: %s\n", ex.what());
+        DesktopPlatform::ShowFatalError(std::string("VBoy Color stopped: ") + ex.what() +
                                         "\n\nIt needs a graphics driver with Vulkan.");
         exitCode = 1;
     }
