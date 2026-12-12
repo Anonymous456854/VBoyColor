@@ -156,7 +156,7 @@ jobs:
             echo "Release already exists; leaving all maintainer notes and assets unchanged."
             exit 0
           fi
-          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \\
-            --title "VBoyColorQOL v1.0.0-beta.12.5" --notes-file docs/RELEASE-NOTES.md \\
-            dist/VBoyColorQOL-v1.0.0-beta.12.5-windows-x64.zip \\
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "VBoyColorQOL v1.0.0-beta.12.5" --notes-file docs/RELEASE-NOTES.md \
+            dist/VBoyColorQOL-v1.0.0-beta.12.5-windows-x64.zip \
             dist/VBoyColorQOL-v1.0.0-beta.12.5-source.zip dist/SHA256SUMS.txt
