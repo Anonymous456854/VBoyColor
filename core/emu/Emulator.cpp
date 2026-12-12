@@ -30,23 +30,67 @@
 
 namespace
 {
-    // Display-friendly renamed bundled packs. Keep the original ROM stems
-    // as aliases: users don't need to rename any .vb/.vboy ROM to retain
-    // Auto/Multicolor pack support, even for legacy packs without a ROM CRC.
-    // The bundle index is generated from the actual new filenames.
+    // Compare complete base titles rather than arbitrary substrings. Strip
+    // trailing region, revision, prototype, translation and other filename
+    // tags; ignore ASCII case, spacing and punctuation within the title.
+    // CRC/size matches remain preferable when available.
+    std::string BaseGameKey(std::string stem)
+    {
+        auto trim = [&stem]()
+        {
+            while (!stem.empty() && (stem.back() == ' ' || stem.back() == '\t'))
+                stem.pop_back();
+        };
+        trim();
+        while (!stem.empty() && (stem.back() == ')' || stem.back() == ']'))
+        {
+            const char open = stem.back() == ')' ? '(' : '[';
+            const size_t at = stem.find_last_of(open);
+            if (at == std::string::npos) break;
+            stem.erase(at);
+            trim();
+        }
+        std::string key;
+        for (unsigned char c : stem)
+        {
+            if (c >= 'A' && c <= 'Z') key += static_cast<char>(c - 'A' + 'a');
+            else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                key += static_cast<char>(c);
+        }
+        return key;
+    }
+
     std::string BundledPackStem(const std::string &romStem)
     {
-        if (romStem == "Bound High (Japan) (En) (Proto)")
-            return "Bound High (Proto)";
-        if (romStem == "Innsmouth no Yakata (Japan)")
-            return "Insmouth Mansion (Japan Translated)";
-        if (romStem == "Mario Clash (Japan, USA)")
-            return "Mario Clash (USA)";
-        if (romStem == "Space Invaders - Virtual Collection (Japan)")
-            return "Space Invaders - Virtual Collection (Japan Translated)";
-        if (romStem == "_Virtual Color Breakout (HB)")
-            return "Virtual Color Breakout (HB)";
-        return romStem;
+        const std::string key = BaseGameKey(romStem);
+        // These names are the same as the bundled filenames, including the
+        // homebrew pack. Keep translated/alternate titles as explicit aliases.
+        static constexpr const char *kPackStems[] = {
+            "3-D Tetris",
+            "Bound High",
+            "Dragon Hopper",
+            "Galactic Pinball",
+            "Golf",
+            "Innsmouth no Yakata",
+            "Jack Bros.",
+            "Mario Clash",
+            "Mario's Tennis",
+            "Panic Bomber",
+            "Red Alarm",
+            "Space Invaders - Virtual Collection",
+            "Teleroboxer",
+            "V-Tetris",
+            "Vertical Force",
+            "Virtual Bowling",
+            "Virtual Boy Wario Land",
+            "Virtual Color Breakout",
+        };
+        if (key == "insmouthmansion" || key == "innsmouthmansion" || key == "insmouthnoyakata")
+            return "Innsmouth no Yakata";
+        for (const char *name : kPackStems)
+            if (key == BaseGameKey(name))
+                return name;
+        return romStem; // retain exact-name support for custom bundles
     }
 
     // screen_filter.frag's modes past the looks (see LedPrepared there).
@@ -1051,7 +1095,6 @@ std::string Emulator::ReloadColorPack()
     }
 
     char summary[512];
-    const std::string bundledPackStem = BundledPackStem(m_romBaseName);
     if (stats.paintings + stats.sheets > 0)
     {
         m_colorPack.FinishImport(stats);
@@ -1084,16 +1127,10 @@ std::string Emulator::ReloadColorPack()
         std::snprintf(summary, sizeof(summary), "Color pack: loaded %s.vbcp (%zu tiles)%s", m_romBaseName.c_str(),
                       m_colorPack.TileCount(), stamped ? " - recorded its ROM (CRC) in it" : "");
     }
-    // Built into the app (Android: the .vbcp files android/app/build.gradle
-    // bundles - see colorpacks.dir there); one in the ROMs folder wins.
-    else if (m_colorPack.Deserialize(m_platform->LoadAssetBytes("colorpacks/" + bundledPackStem + ".vbcp")))
-        std::snprintf(summary, sizeof(summary), "Color pack: built-in %s.vbcp (%zu tiles)", bundledPackStem.c_str(),
-                      m_colorPack.TileCount());
-    // A pack made for this very ROM under another name (the ROM's file was
-    // renamed, or comes from another set).
-    else if (std::string from; FindPackForRom(from))
-        std::snprintf(summary, sizeof(summary), "Color pack: %s (made for this ROM, CRC %08X; %zu tiles)", from.c_str(),
-                      m_romCrc, m_colorPack.TileCount());
+    // Share the exact same fallback resolver as the Library badges and
+    // generated thumbnails, so a pack cannot be detected by only one of them.
+    else if (std::string from; m_colorPack.Deserialize(FindPackBytes(*m_platform, m_romBaseName, m_romCrc, m_romSize, &from)))
+        std::snprintf(summary, sizeof(summary), "Color pack: %s (%zu tiles)", from.c_str(), m_colorPack.TileCount());
     else
         std::snprintf(summary, sizeof(summary), "Color pack: none for \"%s\" (CRC %08X)%s%s", m_romBaseName.c_str(), m_romCrc,
                       stats.rejected ? " - skipped: " : "", stats.rejected ? stats.lastError.c_str() : "");
@@ -1111,52 +1148,6 @@ std::string Emulator::ReloadColorPack()
     }
     RecolorShown();
     return summary;
-}
-
-bool Emulator::FindPackForRom(std::string &from)
-{
-    // Built in: android/app/build.gradle lists the bundled packs' ROMs in
-    // colorpacks/index.txt ("<CRC-32 in hex> <ROM size> <pack file>" a line).
-    const std::vector<uint8_t> index = m_platform->LoadAssetBytes("colorpacks/index.txt");
-    const std::string text(index.begin(), index.end());
-    size_t start = 0;
-    while (start < text.size())
-    {
-        size_t end = text.find('\n', start);
-        if (end == std::string::npos)
-            end = text.size();
-        const std::string line = text.substr(start, end - start);
-        start = end + 1;
-        unsigned crc = 0, size = 0;
-        int nameAt = 0;
-        if (std::sscanf(line.c_str(), "%x %u %n", &crc, &size, &nameAt) < 2 || nameAt <= 0 || crc != m_romCrc ||
-            (size && size != m_romSize))
-            continue;
-        std::string name = line.substr(static_cast<size_t>(nameAt));
-        while (!name.empty() && (name.back() == '\r' || name.back() == ' '))
-            name.pop_back();
-        if (m_colorPack.Deserialize(m_platform->LoadAssetBytes("colorpacks/" + name)))
-        {
-            from = "built-in " + name;
-            return true;
-        }
-    }
-    // The ROMs folder's packs (where the platform can list it - not Android).
-    for (const std::string &name : m_platform->ListRomsSubfolder(""))
-    {
-        if (name.size() < 6 || name.compare(name.size() - 5, 5, ".vbcp") != 0)
-            continue;
-        const std::vector<uint8_t> bytes = m_platform->ReadRomsFile(name, false);
-        uint32_t crc = 0, size = 0;
-        if (TileColorPack::RomOf(bytes, crc, size) && crc == m_romCrc && (!size || size == m_romSize) &&
-            m_colorPack.Deserialize(bytes))
-        {
-            from = name;
-            return true;
-        }
-    }
-    m_colorPack.Clear();
-    return false;
 }
 
 void Emulator::SetAuthoring(bool enabled)
@@ -2088,15 +2079,19 @@ void Emulator::ColorThumbnailFrame()
     m_thumbColored = true;
 }
 
-std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size)
+std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size,
+                                               std::string *from)
 {
     TileColorPack probe;
-    // As ReloadColorPack looks: the ROMs folder's, then one built in under
-    // the ROM's name, then one made for this ROM (by CRC) under any name.
+    auto found = [from](std::vector<uint8_t> bytes, const std::string &label)
+    {
+        if (from) *from = label;
+        return bytes;
+    };
+    // An explicit custom pack beside this ROM always wins.
     if (std::vector<uint8_t> bytes = platform.ReadRomsFile(name + ".vbcp", false); probe.Deserialize(bytes))
-        return bytes;
-    if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + BundledPackStem(name) + ".vbcp"); probe.Deserialize(bytes))
-        return bytes;
+        return found(std::move(bytes), name + ".vbcp");
+    // A confirmed CRC/size match is stronger than a filename fallback.
     const std::vector<uint8_t> index = platform.LoadAssetBytes("colorpacks/index.txt");
     const std::string text(index.begin(), index.end());
     for (size_t start = 0; start < text.size();)
@@ -2115,8 +2110,20 @@ std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::stri
         while (!file.empty() && (file.back() == '\r' || file.back() == ' '))
             file.pop_back();
         if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + file); probe.Deserialize(bytes))
-            return bytes;
+            return found(std::move(bytes), "built-in " + file + " (ROM CRC)");
     }
+    // A bundled base-name match is useful for translations, prototypes or
+    // revisions without a recorded CRC alias. Tile hashes still determine
+    // which graphics actually receive colors; a title match cannot ensure
+    // that every revision's tiles are compatible.
+    const std::string stem = BundledPackStem(name);
+    if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + stem + ".vbcp"); probe.Deserialize(bytes))
+        return found(std::move(bytes), "built-in " + stem + ".vbcp (title)");
+    // Older/custom bundles may still use the full ROM filename.
+    if (stem != name)
+        if (std::vector<uint8_t> bytes = platform.LoadAssetBytes("colorpacks/" + name + ".vbcp"); probe.Deserialize(bytes))
+            return found(std::move(bytes), "built-in " + name + ".vbcp");
+    // A custom pack saved under a different name, where listing is supported.
     for (const std::string &file : platform.ListRomsSubfolder(""))
     {
         if (file.size() < 6 || file.compare(file.size() - 5, 5, ".vbcp") != 0)
@@ -2125,8 +2132,9 @@ std::vector<uint8_t> Emulator::FindPackBytes(Platform &platform, const std::stri
         uint32_t packCrc = 0, packSize = 0;
         if (TileColorPack::RomOf(bytes, packCrc, packSize) && packCrc == crc && (!packSize || packSize == size) &&
             probe.Deserialize(bytes))
-            return bytes;
+            return found(std::move(bytes), file + " (ROM CRC)");
     }
+    if (from) from->clear();
     return {};
 }
 

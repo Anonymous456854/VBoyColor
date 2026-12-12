@@ -379,7 +379,8 @@ public:
     // A color pack for a ROM, as LoadRom would find it (but without importing
     // paintings): <name>.vbcp in the ROMs folder, one built into the app, or
     // one made for this ROM (by its CRC) under another name. Empty if none.
-    static std::vector<uint8_t> FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size);
+    static std::vector<uint8_t> FindPackBytes(Platform &platform, const std::string &name, uint32_t crc, uint32_t size,
+                                              std::string *from = nullptr);
 
     // RetroAchievements (see Achievements.h): the game's achievements follow
     // what's loaded, played, reset and restored here.
@@ -501,7 +502,6 @@ private:
     std::string m_lastScreenshot; // (two in one second: the second gets " 2" - see SaveScreenshot)
     int m_screenshotsThisSecond = 0;
     uint32_t m_romCrc = 0, m_romSize = 0; // the loaded ROM's CRC-32 and size (color packs are matched by them too)
-    bool FindPackForRom(std::string &from); // a pack made for this ROM (by its CRC), built in or in the ROMs folder
 
     float m_smoothDelta = 0.0f;      // (RunFrame's steady app-frame time...
     float m_timeDebt = 0.0f;         // ... and the real time it hasn't counted yet)

@@ -29,8 +29,8 @@ The distribution target is Windows x64, including Meta Quest connected to a Wind
 - Organized battery-save storage, non-overwriting legacy SRAM migration, safer individual file replacement, SRAM retry and error recovery, and protected folder copying.
 - Compact menu-only successful save-state confirmation; successful state loading resumes without an overlay. Save and load failures still report errors.
 - Reduced redundant Library work, reusable icon/thumbnail resources and improved stale-result handling.
-- Larger local 12-hour clock, clearer controller button hints, compact color-coded score/category/favorite badges and aligned three-dot color-pack indicators. Close game is directly below Resume, Support is under Settings, and the About page and upstream update checks are removed.
-- Eighteen bundled color packs, including Virtual Color Breakout, and display-friendly names for several packs.
+- Configurable local clock (12/24-hour time, Small/Medium/Large), clearer controller button hints, compact color-coded score/category/favorite badges and aligned three-dot color-pack indicators. Close game is directly below Resume, Support is under Settings, and the About page and upstream update checks are removed.
+- Eighteen bundled color packs, including Virtual Color Breakout, with base-game filenames and case-insensitive title matching in addition to ROM CRC/size matching.
 
 ## Controllers and menu navigation
 
@@ -60,7 +60,7 @@ If you lose menu access, close `VBoyColorVR.exe`, then run **Enable Quest Contro
 
 ## Library
 
-Use the top chips to choose all games or games with color packs, change sorting, and switch List/Card view. Use L (VB mode) or X (standard mode) to open the organization picker. A confirms and B cancels. The picker contains A–Z, Official, Unreleased, Homebrew, and High to low score. Category sorts prioritize that category rather than hiding other categories. Favorites lead A–Z and the selected category only; they do not override score or recent-play order. Unrated games sort last by score. Changing the sort keeps the current screen/index position.
+Use the top chips to choose all games or games with color packs, change sorting, and switch List/Card view. Use L (VB mode) or X (standard mode) to open the organization picker. A confirms and B cancels. The picker contains A–Z, Official, Unreleased, Homebrew, and High to low score. Category sorts prioritize that category rather than hiding other categories. Favorites lead A–Z and the selected category only; they do not override score or recent-play order. Unrated games sort last by score. Changing the sort keeps the current screen/index position. On startup the Library stays at the top of the chosen sort while background metadata arrives, rather than scrolling to the first alphabetical ROM.
 
 Search is available via the magnifying-glass header button or **Search games...** in the L/X picker. Type with the existing on-screen keyboard or PC keyboard and choose Done (Enter on PC). The search matches substrings of ROM filename stems without ASCII case sensitivity, combines with the color-pack filter and current sort, and works in both views. The active icon is amber and the header shows the match count. B cancels without applying edits; an empty result is shown explicitly. **Clear search** or an empty search restores the list. Search is session-local and does not affect Recents.
 
@@ -74,9 +74,13 @@ Put matching PNG or JPEG images in `roms/BoxArt/`, with the same filename stem a
 
 See `roms/BoxArt/README.txt` in the Windows ZIP (the [source instructions](assets/BoxArt-README.txt) are also in this repository).
 
+## Clock
+
+Settings → Clock (above Support) lets you choose 24-hour or 12-hour local time and Small, Medium or Large text. The defaults are 24-hour and Small (the original upstream clock style); Large retains the fork's larger clock. Choices autosave separately for desktop and PC VR, and apply in both controller modes. Existing settings migrate automatically to the new format with the new clock defaults.
+
 ## Colors and VR
 
-The original Auto (layer/depth coloring), Multicolor, Gradient and Tint modes remain. The eighteen built-in packs, including Virtual Color Breakout, are used in Auto/Multicolor where available. Renamed bundled packs retain compatibility aliases for their supported original ROM names. A matching custom `.vbcp` file beside the ROM can override the built-in pack. See [color-pack documentation](docs/COLOR_PACKS.md).
+The original Auto (layer/depth coloring), Multicolor, Gradient and Tint modes remain. The eighteen built-in packs, including Virtual Color Breakout, are used in Auto/Multicolor where available. Bundled pack filenames use base game titles, without region or revision suffixes. The resolver first honors an exact custom `.vbcp` beside the ROM, then checks recorded CRC/size matches (including aliases) and normalized base titles. Matching ignores ASCII case, punctuation and trailing parenthesized/bracketed region, revision or translation tags; alternate Innsmouth titles are recognized. Library detection and gameplay share the same resolver. A title match is a fallback, not a guarantee of full tile compatibility across different ROM revisions. See [color-pack documentation](docs/COLOR_PACKS.md).
 
 The original screen placement, LED/Sharp/Smooth looks, VR passthrough and 3D screen/IPD offset settings remain. With 3D screen on, each eye receives its own image; off displays the left view to both eyes. Flat desktop also retains the existing 3D output options. Save states, screenshots, hotkeys, RetroAchievements, and upstream's recording/TAS and painting tools remain available where originally supported. Successful state saves show a brief small confirmation only while the menu is open. Successful loads resume silently; errors remain visible. These retained features have not all received separate exhaustive regression tests.
 
