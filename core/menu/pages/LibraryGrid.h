@@ -29,7 +29,7 @@ public:
     std::function<void(int game)> onOptions;
 
     int SelectedGame() const { return m_selected; }
-    void SetSelectedGame(int index, bool instant);
+    void SetSelectedGame(int index, bool instant, bool followRom = true);
     bool IsListView() const { return m_listView; }
     void SetListView(bool listView);
     // Re-measures the names (call outside a frame - it may bake glyphs)
@@ -68,6 +68,9 @@ private:
     bool m_listView = false;
     int m_selected = 0;
     std::string m_selectedName; // (the selected game's ROM name)
+    // At startup, sorting incomplete metadata must not follow the initial
+    // alphabetical placeholder. Only an intentional selection anchors a ROM.
+    bool m_followSelectedRom = false;
     float m_scroll = 0, m_scrollTarget = 0;
     float m_pulse = 0; // (placeholder cards breathe while thumbnails are made)
 

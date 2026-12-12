@@ -298,6 +298,24 @@ void SettingsPage::Init(UiRenderer &ui, const UiMenuResources &resources)
         }
     }
 
+    // Clock accessibility: present in both dev and release builds.
+    list->AddHeader("Clock");
+    auto toggleClockFormat = [this](MenuItem *)
+    {
+        m_settings->clock24Hour = !m_settings->clock24Hour;
+        RefreshLabels(false);
+        m_settings->Save(*m_platform);
+    };
+    m_clockFormatEntry = list->AddEntry("Time format", toggleClockFormat, toggleClockFormat, toggleClockFormat);
+    auto changeClockSize = [this](int delta)
+    {
+        m_settings->clockSize = (std::clamp(m_settings->clockSize, 0, 2) + delta + 3) % 3;
+        RefreshLabels(false);
+        m_settings->Save(*m_platform);
+    };
+    m_clockSizeEntry = list->AddEntry("Clock size", [changeClockSize](MenuItem *) { changeClockSize(1); },
+        [changeClockSize](MenuItem *) { changeClockSize(-1); }, [changeClockSize](MenuItem *) { changeClockSize(1); });
+
     // The former Support sidebar page now lives at the very bottom of
     // Settings, after troubleshooting and folders. No features are lost.
     if (supportPage)
@@ -631,6 +649,13 @@ void SettingsPage::RefreshLabels(bool save)
         return;
 
     RefreshVrControllerLabel();
+    if (m_clockFormatEntry)
+        m_clockFormatEntry->SetValue(m_settings->clock24Hour ? "24-hour" : "12-hour");
+    if (m_clockSizeEntry)
+    {
+        static constexpr const char *kClockSizes[] = {"Small", "Medium", "Large"};
+        m_clockSizeEntry->SetValue(kClockSizes[std::clamp(m_settings->clockSize, 0, 2)]);
+    }
     // The Palette row draws the actual colors via DrawColorPreview instead
     // of a selected-index number (see AddEntry's accessoryDraw above).
     static constexpr const char *kModeNames[kColorModeCount] = {"Tint", "Gradient", "Multicolor", "Auto"};

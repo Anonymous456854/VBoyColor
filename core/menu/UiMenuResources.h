@@ -29,6 +29,7 @@ struct UiMenuResources
 {
     // See AppMenuLayout.h's font sizes. Regular unless *Bold.
     UiFontHandle titleFont;   // bold
+    UiFontHandle clockMediumFont; // bold, between the caption and title sizes
     UiFontHandle bodyFont;
     UiFontHandle bodyBoldFont;
     UiFontHandle cardFont;

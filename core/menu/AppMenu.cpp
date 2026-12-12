@@ -66,6 +66,7 @@ namespace
     };
     constexpr FontSpec kFonts[] = {
         {&UiMenuResources::titleFont, true, kTitleFontSize},
+        {&UiMenuResources::clockMediumFont, true, 10.0f},
         {&UiMenuResources::bodyFont, false, kBodyFontSize},
         {&UiMenuResources::bodyBoldFont, true, kBodyFontSize},
         {&UiMenuResources::cardFont, false, kCardFontSize},
@@ -86,7 +87,7 @@ namespace
         return centerY - ui.GetFontPHeight(font) / 2.0f - ui.GetFontPStart(font);
     }
 
-    std::string CurrentTimeString()
+    std::string CurrentTimeString(bool use24Hour)
     {
         const std::time_t t = std::time(nullptr);
         std::tm tmv{};
@@ -95,6 +96,12 @@ namespace
 #else
         localtime_r(&t, &tmv);
 #endif
+        if (use24Hour)
+        {
+            char buf[6];
+            std::snprintf(buf, sizeof(buf), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+            return buf;
+        }
         // Local 12-hour clock with an explicit AM/PM marker. Avoid %p
         // so the label is consistent across Windows and headset locales.
         const int hour12 = tmv.tm_hour % 12 == 0 ? 12 : tmv.tm_hour % 12;
@@ -1170,17 +1177,34 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         }
     }
 
-    // Make the lower-left clock easy to read in VR: titleFont is 14 menu
-    // units, just over twice the previous 6.5-unit caption font. Keeping
-    // the battery on a separate small line avoids running past the sidebar.
-    const std::string clock = CurrentTimeString();
-    ui.DrawText(m_resources.titleFont, clock, kLogoX,
-                TextY(ui, m_resources.titleFont, kMenuHeight - 18.0f), 1.0f, kMenuTextColor);
-    if (m_batteryPercent >= 0 && m_batteryPercent <= 100)
+    const AppSettings *settings = m_resources.settings;
+    const int clockSize = settings ? std::clamp(settings->clockSize, 0, 2) : 0;
+    const std::string clock = CurrentTimeString(!settings || settings->clock24Hour);
+    const std::string battery = m_batteryPercent >= 0 && m_batteryPercent <= 100
+        ? "Battery " + std::to_string(m_batteryPercent) + "%" : std::string();
+    // Small is the original upstream clock (caption font, muted color,
+    // original baseline). Retain the combined battery line when it fits.
+    if (clockSize == 0)
     {
-        const std::string battery = "Battery " + std::to_string(m_batteryPercent) + "%";
-        ui.DrawText(m_resources.captionFont, battery, kLogoX,
-                    TextY(ui, m_resources.captionFont, kMenuHeight - 5.5f), 1.0f, kMenuDimTextColor);
+        const std::string status = battery.empty() ? clock : clock + "  \xC2\xB7  " + battery;
+        if (ui.GetTextWidth(m_resources.captionFont, status) <= kSidebarWidth - kLogoX - 3.0f)
+            ui.DrawText(m_resources.captionFont, status, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 10.0f), 1.0f, kMenuDimTextColor);
+        else
+        {
+            ui.DrawText(m_resources.captionFont, clock, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 15.0f), 1.0f, kMenuDimTextColor);
+            ui.DrawText(m_resources.captionFont, battery, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 5.5f), 1.0f, kMenuDimTextColor);
+        }
+    }
+    else
+    {
+        const UiFontHandle font = clockSize == 1 ? m_resources.clockMediumFont : m_resources.titleFont;
+        ui.DrawText(font, clock, kLogoX, TextY(ui, font, kMenuHeight - 18.0f), 1.0f, kMenuTextColor);
+        if (!battery.empty())
+            ui.DrawText(m_resources.captionFont, battery, kLogoX,
+                        TextY(ui, m_resources.captionFont, kMenuHeight - 5.5f), 1.0f, kMenuDimTextColor);
     }
 }
 

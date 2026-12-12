@@ -65,6 +65,8 @@ namespace
             return offsetof(AppSettings, virtualBoyModeWarningAccepted);
         case 31:
             return offsetof(AppSettings, inactiveVbButtons);
+        case 32:
+            return offsetof(AppSettings, clockSize);
         default:
             return 0;
         }

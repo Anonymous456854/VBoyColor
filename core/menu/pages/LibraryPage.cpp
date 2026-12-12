@@ -82,6 +82,7 @@ void LibraryPage::Init(UiRenderer &ui, const UiMenuResources &resources)
             // visit from gameplay. The grid already retains ROM selection
             // and its scroll offset.
             m_returningFromGameDetails = true;
+            m_grid->SetSelectedGame(game, false); // explicitly anchor the edited ROM
             // The same details page is used by both Library and Recently
             // played; Back must return to whichever page opened it.
             gameControlsPage->libraryPage = this;
@@ -401,7 +402,7 @@ void LibraryPage::ApplySearch(const std::string &query)
     if (m_recentView || !m_library || !m_grid) return;
     m_library->SetSearch(query);
     m_grid->RefreshLabels(true);
-    m_grid->SetSelectedGame(0,true);
+    m_grid->SetSelectedGame(0,true,false);
     // On returning from the keyboard, don't jump to the running game.
     m_returningFromGameDetails=true;
 }

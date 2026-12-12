@@ -201,17 +201,28 @@ void LibraryGrid::RefreshLabels(bool keepPosition)
         return;
     if (keepPosition)
     {
+        m_followSelectedRom = false;
         m_selected = std::clamp(m_selected, 0, std::max(0, Count() - 1));
         m_scrollTarget = m_scroll = std::clamp(m_scroll, 0.0f, std::max(0.0f, ContentHeight() - m_height));
         RememberSelected();
     }
     else if (m_labelsFor != m_library->Version() && m_labelsFor >= 0)
     {
-        // The games changed: the same one stays selected (if it's still shown).
-        const int index = m_library->IndexOf(m_selectedName);
+        // The asynchronous identity scan can initially sort unrated games
+        // alphabetically, then move them as their metadata arrives. Stay at
+        // the current screen/index until the user actually selects a ROM.
+        const int index = m_followSelectedRom ? m_library->IndexOf(m_selectedName) : -1;
         m_selected = index >= 0 ? index : std::clamp(m_selected, 0, std::max(0, Count() - 1));
+        if (index < 0) m_followSelectedRom = false;
         RememberSelected();
-        ScrollToSelected(false);
+        if (m_followSelectedRom)
+            ScrollToSelected(false);
+        else
+        {
+            const float limit = std::max(0.0f, ContentHeight() - m_height);
+            m_scroll = std::clamp(m_scroll, 0.0f, limit);
+            m_scrollTarget = std::clamp(m_scrollTarget, 0.0f, limit);
+        }
     }
     m_labelsFor = m_library->Version();
     m_labelsList = m_listView;
@@ -242,11 +253,12 @@ void LibraryGrid::SetListView(bool listView)
     ScrollToSelected(true);
 }
 
-void LibraryGrid::SetSelectedGame(int index, bool instant)
+void LibraryGrid::SetSelectedGame(int index, bool instant, bool followRom)
 {
     if (Count() == 0)
         return;
     m_selected = std::clamp(index, 0, Count() - 1);
+    m_followSelectedRom = followRom;
     RememberSelected();
     ScrollToSelected(instant);
 }
@@ -272,6 +284,7 @@ void LibraryGrid::Move(int delta)
     if (next < 0 || next >= Count())
         return;
     m_selected = next;
+    m_followSelectedRom = true;
     RememberSelected();
     ScrollToSelected(false);
 }
@@ -351,6 +364,8 @@ bool LibraryGrid::HandlePointer(const MenuPointer &pointer)
     if (tx < m_x - 2.0f || tx > m_x + m_width + 6.0f || ty < m_y || ty > m_y + m_height)
         return false;
     const float maxScroll = std::max(0.0f, ContentHeight() - m_height);
+    if (pointer.scroll != 0.0f || pointer.dragging || pointer.flingY != 0.0f)
+        m_followSelectedRom = false;
     if (pointer.scroll != 0.0f)
         m_scrollTarget = std::clamp(m_scrollTarget + pointer.scroll * RowHeight() * 0.5f, 0.0f, maxScroll);
     if (pointer.dragging)
@@ -365,6 +380,7 @@ bool LibraryGrid::HandlePointer(const MenuPointer &pointer)
     if (hit >= 0 && (pointer.moved || pointer.clicked) && hit != m_selected)
     {
         m_selected = hit;
+        m_followSelectedRom = pointer.clicked;
         RememberSelected();
     }
     if (hit >= 0 && pointer.longPressed && onOptions)

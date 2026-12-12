@@ -41,6 +41,8 @@ public:
 
 private:
     std::shared_ptr<MenuList::Entry> m_vrControllersEntry;
+    std::shared_ptr<MenuList::Entry> m_clockFormatEntry;
+    std::shared_ptr<MenuList::Entry> m_clockSizeEntry;
     void RefreshVrControllerLabel();
     void RequestControllerMode();
     void FinishControllerWarning(bool yes);
