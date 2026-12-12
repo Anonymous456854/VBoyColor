@@ -138,17 +138,17 @@ void GameControlsPage::UpdateDetailsLabels()
         m_favoriteEntry->SetValue(m_favorite ? "On" : "Off");
 }
 
-void GameControlsPage::SaveDetails()
+void GameControlsPage::SaveDetails(bool categoryChanged)
 {
     if (m_res && m_res->thumbnails && !m_game.empty())
-        m_res->thumbnails->SetMetadata(m_game, static_cast<ThumbnailLibrary::Tag>(m_tag), m_score, m_favorite);
+        m_res->thumbnails->SetMetadata(m_game, static_cast<ThumbnailLibrary::Tag>(m_tag), m_score, m_favorite, categoryChanged);
     UpdateDetailsLabels();
 }
 
 void GameControlsPage::ChangeTag(int delta)
 {
     m_tag = (m_tag + delta + 4) % 4;
-    SaveDetails();
+    SaveDetails(true);
 }
 
 void GameControlsPage::ToggleFavorite()

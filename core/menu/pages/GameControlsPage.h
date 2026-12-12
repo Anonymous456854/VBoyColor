@@ -36,7 +36,7 @@ private:
     void OpenScoreEditor();
     void AcceptScoreText(const std::string &typed);
     void ClearScore();
-    void SaveDetails();
+    void SaveDetails(bool categoryChanged = false);
     void UpdateDetailsLabels();
 
     const UiMenuResources *m_res = nullptr;

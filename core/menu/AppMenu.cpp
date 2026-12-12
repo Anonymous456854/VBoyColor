@@ -262,6 +262,8 @@ void AppMenu::SetMenuScale(UiRenderer &ui, float scale)
     ui.ResizeRenderTexture(m_noticeTexture, static_cast<uint32_t>(kNoticeWidth * m_menuScale),
                            static_cast<uint32_t>(kNoticeHeight * m_menuScale));
     LoadFonts(ui, true);
+    m_glyphSubtitle.clear();
+    m_glyphRomName.clear();
     m_libraryPage.InvalidateGridLabels();
     m_recentPage.InvalidateGridLabels();
     LoadLogo(ui); // (in case it didn't load the first time)
@@ -926,9 +928,19 @@ void AppMenu::Update(uint32_t buttonStates[3], uint32_t lastButtonStates[3], flo
 
     // (the subtitle may name a game - its glyphs baked before drawing)
     if (m_ui && TargetPage())
-        m_ui->EnsureGlyphsForText(m_resources.cardFont, TargetPage()->Subtitle());
-    if (m_ui && m_resources.emulator)
-        m_ui->EnsureGlyphsForText(m_resources.captionFont, m_resources.emulator->RomName() + "\xE2\x80\xA6");
+    {
+        const std::string subtitle = TargetPage()->Subtitle();
+        if (subtitle != m_glyphSubtitle)
+        {
+            m_ui->EnsureGlyphsForText(m_resources.cardFont, subtitle);
+            m_glyphSubtitle = subtitle;
+        }
+    }
+    if (m_ui && m_resources.emulator && m_resources.emulator->RomName() != m_glyphRomName)
+    {
+        m_glyphRomName = m_resources.emulator->RomName();
+        m_ui->EnsureGlyphsForText(m_resources.captionFont, m_glyphRomName + "\xE2\x80\xA6");
+    }
 }
 
 void AppMenu::ApplyGameplayInputSuppression(uint32_t buttonStates[3]) const

@@ -74,6 +74,9 @@ std::string BindingStr(const ButtonMapper::MappedButton &b, ButtonMappingProfile
             return "Key " + std::to_string(b.ButtonIndex);
         }
     }
+    if (b.InputDevice < 0 || b.InputDevice > ButtonMapper::DeviceRightTouch ||
+        b.ButtonIndex < 0 || b.ButtonIndex >= ButtonMapper::EmuButtonCount)
+        return "-";
     if (b.InputDevice == ButtonMapper::DeviceGamepad)
     {
         using namespace ButtonMapper;

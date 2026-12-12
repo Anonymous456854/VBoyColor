@@ -57,6 +57,7 @@ public:
         bool showingBox = false; // ...its box art
         int order = 0;           // its place A-Z (the ROMs folder's order)
         Tag tag = Tag::None;
+        Tag defaultTag = Tag::None; // computed once at ROM scan, never written automatically
         int score = -1; // Unrated; 0..100 otherwise
         bool favorite = false;
         std::string searchName; // ASCII-folded filename, built once on scan
@@ -114,7 +115,7 @@ public:
     void SetRecentView(bool enabled);
     bool IsRecentView() const { return m_recentView; }
     void EnsureMetadataIdentity(const std::string &name);
-    void SetMetadata(const std::string &name, Tag tag, int score, bool favorite);
+    void SetMetadata(const std::string &name, Tag tag, int score, bool favorite, bool categoryChanged = true);
     bool MetadataSaveFailed() const { return m_metadataDirty; }
     // Only the games with a color pack. Which ones have one is known from
     // last time, and checked again (one game a frame while the menu's open)
@@ -195,7 +196,7 @@ private:
     SortMode m_sortMode = SortMode::Az;
     std::string m_search;
     bool m_recentView = false; // only show games actually played
-    struct Metadata { Tag tag = Tag::None; int score = -1; bool favorite = false; };
+    struct Metadata { Tag tag = Tag::None; int score = -1; bool favorite = false; bool hasTagOverride = false; };
     std::unordered_map<std::string, Metadata> m_metadata;
     // Manual covers by exact ROM filename stem (png/jpg/jpeg).
     std::unordered_map<std::string, std::string> m_localBoxPaths;
@@ -215,6 +216,7 @@ private:
     // After the final local/network cover has been processed, stop scanning
     // the entire ROM list every frame. Reset on rescan and toggles.
     bool m_coverScanExhausted = false;
+    bool m_waitingForCover = false; // no eligible title-screen checks until a cover/queue change
     bool m_boxArt = true; // remote downloads enabled; manual files ALWAYS show
     bool m_downloadsUnavailable = false;
     std::string m_downloading; // remote request in progress

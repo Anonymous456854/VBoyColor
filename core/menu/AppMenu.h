@@ -346,6 +346,7 @@ private:
     std::string m_versionLine1, m_versionLine2;
 
     int m_batteryPercent = -1;
+    std::string m_glyphSubtitle, m_glyphRomName;
     bool m_open = true;
     uint32_t m_suppressedMenuButtons[3]{};
     float m_visibility = 1.0f; // see IsVisible/GetVisibility - starts matching m_open, no animation at boot

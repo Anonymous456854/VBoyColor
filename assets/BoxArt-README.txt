@@ -17,8 +17,10 @@ UTF-8, tab-separated metadata format:
   id:CRC32-size<TAB>category<TAB>score<TAB>favorite
 CRC32 is eight lowercase hexadecimal digits and size is the decimal
 ROM length in bytes. Categories: Official, Unreleased, Homebrew, or
-blank. Score: 0-100 or blank. Favorite: favorite or blank.
-Identical ROM bytes share metadata, even after renaming. Different
+Unassigned (explicit override), or blank (automatic category). Score: 0-100 or blank. Favorite: favorite or blank.
+Recognized titles get automatic categories; manual category choices take
+priority, including explicit Unassigned. Defaults alone write no data.
+Identical ROM bytes share explicit metadata, even after renaming. Different
 ROM revisions may have separate IDs. No legacy filename migration
 is included. Manual artwork and .srm saves remain filename-based.
 

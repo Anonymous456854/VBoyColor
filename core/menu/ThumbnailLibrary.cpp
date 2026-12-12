@@ -123,6 +123,37 @@ namespace
         return key;
     }
 
+    // Original Virtual Boy release history, not the availability of cover
+    // art or a later re-release. Match whole normalized titles; unknown
+    // names are not guessed. Source: Planet Virtual Boy's released-game,
+    // canceled-game and homebrew catalogues. No personal library data.
+    ThumbnailLibrary::Tag DefaultCategory(const std::string &romStem)
+    {
+        using Tag = ThumbnailLibrary::Tag;
+        const std::string key = CoverBaseKey(romStem);
+        static constexpr const char *official[] = {
+            "3dtetris", "galacticpinball", "golf", "tevirtualgolf",
+            "innsmouthnoyakata", "jackbros", "jackbrosnomeirodehiihoo",
+            "marioclash", "mariostennis", "nestersfunkybowling", "panicbomber",
+            "tobidasepanibon", "redalarm", "sdgundamdimensionwar",
+            "spaceinvadersvirtualcollection", "spacesquash", "teleroboxer",
+            "vtetris", "verticalforce", "virtualbowling", "virtualboywarioland",
+            "virtualfishing", "virtuallab", "virtualleaguebaseball",
+            "virtualproyakyuu95", "waterworld"
+        };
+        static constexpr const char *unreleased[] = {
+            "boundhigh", "dragonhopper", "dhopper", "zeroracers",
+            "nikochanbattle", "spacepinball", "virtualleaguebaseball2"
+        };
+        static constexpr const char *homebrew[] = {
+            "virtualcolorbreakout", "hyperfighting", "starfox", "faceballremastered"
+        };
+        for (const char *title : official) if (key == title) return Tag::Official;
+        for (const char *title : unreleased) if (key == title) return Tag::Unreleased;
+        for (const char *title : homebrew) if (key == title) return Tag::Homebrew;
+        return Tag::None;
+    }
+
     std::string RemoteCoverStem(const std::string &romStem)
     {
         // Exact catalogue matches win, including their region/revision.
@@ -472,6 +503,9 @@ void ThumbnailLibrary::LoadMetadata()
         if (label == "Official") meta.tag = Tag::Official;
         else if (label == "Unreleased") meta.tag = Tag::Unreleased;
         else if (label == "Homebrew") meta.tag = Tag::Homebrew;
+        // Blank legacy categories have no explicit classification. Persist
+        // deliberate clearing as Unassigned so defaults cannot reappear.
+        meta.hasTagOverride = meta.tag != Tag::None || label == "Unassigned";
         // Isolate the score so a blank rating on a favorite remains unrated.
         const size_t c = row.find('\t', b + 1);
         const std::string scoreText = row.substr(b + 1, c == std::string::npos ? c : c - b - 1);
@@ -498,8 +532,8 @@ bool ThumbnailLibrary::SaveMetadata()
     for (const std::string &name : names)
     {
         const Metadata &m = m_metadata.at(name);
-        if (m.tag == Tag::None && m.score < 0 && !m.favorite) continue;
-        const char *tag = m.tag == Tag::None ? "" : TagLabel(m.tag);
+        if (!m.hasTagOverride && m.score < 0 && !m.favorite) continue;
+        const char *tag = m.hasTagOverride ? TagLabel(m.tag) : "";
         text += name + "\t" + tag + "\t";
         if (m.score >= 0) text += std::to_string(m.score);
         text += "\t";
@@ -517,15 +551,14 @@ void ThumbnailLibrary::ApplyMetadataIdentity(Game &game, const std::string &id)
     game.metadataId = id;
     Metadata meta;
     if (const auto found = m_metadata.find(id); found != m_metadata.end()) meta = found->second;
-    for (Game &entry : m_games)
-        if (entry.metadataId == id)
-        {
-            if (entry.tag != meta.tag || entry.score != meta.score || entry.favorite != meta.favorite)
-                m_resort = true;
-            entry.tag = meta.tag;
-            entry.score = meta.score;
-            entry.favorite = meta.favorite;
-        }
+    // Identity checks only change this entry; already identified copies
+    // have the same stored metadata, and explicit edits update all copies.
+    const Tag tag = meta.hasTagOverride ? meta.tag : game.defaultTag;
+    if (game.tag != tag || game.score != meta.score || game.favorite != meta.favorite)
+        m_resort = true;
+    game.tag = tag;
+    game.score = meta.score;
+    game.favorite = meta.favorite;
 }
 
 void ThumbnailLibrary::EnsureMetadataIdentity(const std::string &name)
@@ -539,7 +572,7 @@ void ThumbnailLibrary::EnsureMetadataIdentity(const std::string &name)
         ApplyMetadataIdentity(*game, RomIdentity(TileColorPack::Crc32(rom.data(), rom.size()), rom.size()));
 }
 
-void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite)
+void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, bool favorite, bool categoryChanged)
 {
     if (name.empty()) return;
     EnsureMetadataIdentity(name);
@@ -547,12 +580,19 @@ void ThumbnailLibrary::SetMetadata(const std::string &name, Tag tag, int score, 
     if (!game || game->metadataId.empty()) return; // do not create filename-based metadata
     const std::string key = game->metadataId;
     score = std::clamp(score, -1, 100);
-    m_metadata[key] = {tag, score, favorite};
-    // Identical ROM dumps deliberately share metadata, regardless of name.
+    Metadata &meta = m_metadata[key];
+    if (categoryChanged)
+    {
+        meta.tag = tag;
+        meta.hasTagOverride = true;
+    }
+    meta.score = score;
+    meta.favorite = favorite;
+    // Identical ROM dumps deliberately share explicit metadata, regardless of name.
     for (Game &entry : m_games)
         if (entry.metadataId == key)
         {
-            entry.tag = tag;
+            entry.tag = meta.hasTagOverride ? meta.tag : entry.defaultTag;
             entry.score = score;
             entry.favorite = favorite;
         }
@@ -817,6 +857,7 @@ void ThumbnailLibrary::Rescan()
     m_localBoxPaths.clear();
     m_noBoxArt.clear();
     m_coverScanExhausted = false;
+    m_waitingForCover = false;
     // Even without a folder, run cleanup and reset the shown count below.
     const bool hasFolder = m_platform->HasRomsFolder();
     const auto roms = hasFolder ? m_platform->ScanRoms() : decltype(m_platform->ScanRoms()){};
@@ -825,6 +866,7 @@ void ThumbnailLibrary::Rescan()
         Game game;
         game.rom = rom;
         game.searchName = FoldSearch(rom.name);
+        game.defaultTag = game.tag = DefaultCategory(rom.name);
         game.order = static_cast<int>(m_games.size());
         SplitName(rom.name, game.title, game.details);
         for (const char *extension : {".png", ".jpg", ".jpeg"})
@@ -905,10 +947,12 @@ void ThumbnailLibrary::Recheck(const std::string &name)
         return;
     m_checkQueue.erase(std::remove(m_checkQueue.begin(), m_checkQueue.end(), name), m_checkQueue.end());
     m_checkQueue.push_front(name);
+    m_waitingForCover = false;
 }
 
 void ThumbnailLibrary::RebuildAll()
 {
+    m_waitingForCover = false;
     // Preserve BOTH manual and downloaded cover entries. Rebuild ONLY
     // generated title-screen fallbacks, without touching BoxArt files.
     for (auto it = m_saved.begin(); it != m_saved.end();)
@@ -927,6 +971,7 @@ void ThumbnailLibrary::SetBoxArt(bool boxArt)
     if (m_boxArt == boxArt)
         return;
     m_boxArt = boxArt;
+    m_waitingForCover = false;
     m_noBoxArt.clear();
     m_coverScanExhausted = false;
     m_downloadsUnavailable = false; // retry if enabled after a past failure
@@ -1044,6 +1089,7 @@ void ThumbnailLibrary::DownloadNext()
             if (!m_platform->StartDownload(BoxArtUrl(RemoteCoverStem(game.rom.name))))
             {
                 m_downloadsUnavailable = true;
+                m_waitingForCover = false;
                 break;
             }
             m_downloading = game.rom.name;
@@ -1078,6 +1124,7 @@ namespace
 void ThumbnailLibrary::FinishCard()
 {
     Card card = m_card.get();
+    m_waitingForCover = false;
     // A new manual cover must win even if a remote download was in flight.
     if (!Find(card.name) || (!card.manual && m_localBoxPaths.count(card.name)))
         return;
@@ -1222,7 +1269,7 @@ void ThumbnailLibrary::Update(bool allowed)
     {
         // Identity checks do not wait for cover downloads or thumbnail jobs.
         CheckPackNext();
-        if (!m_check.valid() && !m_toMake && m_making.empty() && !m_checkQueue.empty())
+        if (!m_check.valid() && !m_toMake && m_making.empty() && !m_checkQueue.empty() && !m_waitingForCover)
             CheckNext();
     }
     if (m_resort) // (a game's pack turned up or went: the shown games changed)
@@ -1241,7 +1288,7 @@ void ThumbnailLibrary::Update(bool allowed)
     }
     if (allowed && m_archiveRetryDelay > 0) --m_archiveRetryDelay;
     if (m_archiveDirty && m_framesSinceSave < kSaveEveryFrames) ++m_framesSinceSave;
-    if (allowed && m_archiveRetryDelay == 0 && m_archiveDirty && (m_framesSinceSave >= kSaveEveryFrames || (!m_check.valid() && !m_toMake && m_making.empty() && Remaining() == 0 && !BoxArtToCome())))
+    if (allowed && m_archiveRetryDelay == 0 && m_archiveDirty && (m_framesSinceSave >= kSaveEveryFrames || (!m_check.valid() && !m_toMake && m_making.empty() && m_checkQueue.empty() && !BoxArtToCome())))
         SaveArchive();
 }
 
@@ -1252,7 +1299,10 @@ void ThumbnailLibrary::CheckNext()
     const auto next = std::find_if(m_checkQueue.begin(), m_checkQueue.end(),
                                    [this](const std::string &name) { return !WaitingForBoxArt(name); });
     if (next == m_checkQueue.end())
+    {
+        m_waitingForCover = true;
         return;
+    }
     const std::string name = *next;
     m_checkQueue.erase(next);
     Game *game = Find(name);
