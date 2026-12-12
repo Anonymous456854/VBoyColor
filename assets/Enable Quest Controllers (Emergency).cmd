@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title VBoy Color VR - Emergency Quest Controller Enabler
+title VBoyColorQOL VR - Emergency Quest Controller Enabler
 cd /d "%~dp0"
 echo.
 echo ====================================================
-echo   VBoy Color VR - Emergency Quest Controller Enabler
+echo   VBoyColorQOL VR - Emergency Quest Controller Enabler
 echo ====================================================
 echo.
 echo This restores Meta Quest hand controllers and pointers.

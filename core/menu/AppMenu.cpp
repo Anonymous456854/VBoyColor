@@ -1094,7 +1094,7 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
     else
     {
         // (no logo: the name, the version under it - not over each other)
-        ui.DrawText(m_resources.bodyBoldFont, "VBoy Color", kLogoX, TextY(ui, m_resources.bodyBoldFont, kLogoY + 3.0f), 1.0f,
+        ui.DrawText(m_resources.bodyBoldFont, "VBoyColorQOL", kLogoX, TextY(ui, m_resources.bodyBoldFont, kLogoY + 3.0f), 1.0f,
                     kMenuTextColor);
         const std::string version = m_versionLine2.empty() ? m_versionLine1 : m_versionLine1 + "  " + m_versionLine2;
         ui.DrawText(m_resources.captionFont, version, kLogoX, TextY(ui, m_resources.captionFont, kLogoY + 14.0f), 1.0f,
@@ -1115,6 +1115,11 @@ void AppMenu::DrawSidebar(UiRenderer &ui)
         ui.DrawText(m_resources.captionFont, m_versionLine2, textX, TextY(ui, m_resources.captionFont, logoCenter + 4.5f),
                     1.0f, kMenuDimTextColor);
     }
+    // Retain the original credited logo and distinguish this fork with a
+    // small QOL wordmark in the otherwise unused space above the stripe.
+    if (textX != kLogoX)
+        ui.DrawText(m_resources.captionBoldFont, "QOL", kLogoX, TextY(ui, m_resources.captionBoldFont, kLogoY + kLogoHeight + 2.5f),
+                    1.0f, kMenuSelectionColor);
     // A thin stripe in the logo's colors.
     {
         constexpr float kStripeY = 35.0f, kStripeH = 1.2f, kSegment = 14.0f;

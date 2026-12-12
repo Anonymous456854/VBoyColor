@@ -1,4 +1,4 @@
-VBoy Color manual BoxArt and game details
+VBoyColorQOL manual BoxArt and game details
 ==========================================
 
 Place your own PNG, JPG or JPEG cover pictures here. The filename stem
@@ -16,8 +16,9 @@ unrated), and favorite. These are stored automatically in metadata.tsv.
 UTF-8, tab-separated metadata format:
   id:CRC32-size<TAB>category<TAB>score<TAB>favorite
 CRC32 is eight lowercase hexadecimal digits and size is the decimal
-ROM length in bytes. Categories: Official, Unreleased, Homebrew, or
-Unassigned (explicit override), or blank (automatic category). Score: 0-100 or blank. Favorite: favorite or blank.
+ROM length in bytes. Categories: Official, Unreleased, Homebrew, Unassigned (explicit override),
+or blank (automatic category). Score: 0-100 or blank.
+Favorite: favorite or blank.
 Recognized titles get automatic categories; manual category choices take
 priority, including explicit Unassigned. Defaults alone write no data.
 Identical ROM bytes share explicit metadata, even after renaming. Different

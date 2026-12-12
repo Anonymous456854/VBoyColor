@@ -1,3 +1,5 @@
+VBoyColorQOL — ROM and data folders
+
 Put your legally obtained .vb ROM files in this folder.
 
 Default Windows layout:

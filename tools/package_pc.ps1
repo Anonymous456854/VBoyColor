@@ -20,7 +20,7 @@ $versionHeader = Join-Path $buildDir "generated\Version.h"
 $versionString = (Select-String -Path $versionHeader -Pattern 'kGeneratedVersionString = "([^"]+)"').Matches[0].Groups[1].Value
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-$zipPath = Join-Path $distDir "VBoyColorVR-$versionString.zip"
+$zipPath = Join-Path $distDir "VBoyColorQOLVR-$versionString.zip"
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 Compress-Archive -Path (Join-Path $releaseDir "VBoyColorVR.exe"), (Join-Path $releaseDir "roms") -DestinationPath $zipPath
