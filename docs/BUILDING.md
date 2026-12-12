@@ -20,8 +20,8 @@ dependencies and the Beetle VB core is a pinned git submodule.
 ## Build the matching release
 
 ```sh
-git clone --recursive https://github.com/Anonymous456854/VBoyColor.git
-cd VBoyColor
+git clone --recursive https://github.com/Anonymous456854/VBoyColorQOL.git
+cd VBoyColorQOL
 git checkout v1.0.0-beta.12.5
 git submodule update --init --recursive
 cmake -B build-pc -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DVBGO_PRERELEASE=beta.12.5

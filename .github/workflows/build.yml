@@ -152,6 +152,35 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
           tag=v1.0.0-beta.12.5
+          # One-time revision of the existing unpublished draft: restore the
+          # original executable branding without touching maintainer notes.
+          # Never replace a published release or retarget an existing tag.
+          release_id=479110953
+          old_target=a29700248feb9bc18eba592a0e0695748664b7e0
+          release_api="repos/$GITHUB_REPOSITORY/releases/$release_id"
+          if gh api "$release_api" > draft.json 2>/dev/null; then
+            if ! jq -e --arg tag "$tag" --arg old "$old_target" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $old' draft.json >/dev/null; then
+              echo "Existing release is not the intended original draft; leaving it unchanged."
+              exit 0
+            fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "Tag already exists; leaving release unchanged."
+              exit 1
+            fi
+            # Reuse the existing release, preserve its title/body/flags.
+            # Recheck the draft immediately before replacing its attachments.
+            gh api "$release_api" | jq -e --arg tag "$tag" --arg old "$old_target" '.draft == true and .tag_name == $tag and .target_commitish == $old' >/dev/null
+            gh release upload "$tag" --clobber dist/VBoyColorQOL-v1.0.0-beta.12.5-windows-x64.zip dist/VBoyColorQOL-v1.0.0-beta.12.5-source.zip dist/SHA256SUMS.txt
+            gh api "$release_api" > refreshed.json
+            jq -e --arg tag "$tag" --arg old "$old_target" '.draft == true and .tag_name == $tag and .target_commitish == $old' refreshed.json >/dev/null
+            for file in dist/VBoyColorQOL-v1.0.0-beta.12.5-windows-x64.zip dist/VBoyColorQOL-v1.0.0-beta.12.5-source.zip dist/SHA256SUMS.txt; do
+              digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+              jq -e --arg name "$(basename "$file")" --arg digest "$digest" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' refreshed.json >/dev/null
+            done
+            gh api --method PATCH "$release_api" -f target_commitish="$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.draft == true and .prerelease == true and .target_commitish == $sha' >/dev/null
+            echo "Draft attachments and source revision refreshed; release notes preserved."
+            exit 0
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; leaving all maintainer notes and assets unchanged."
             exit 0
