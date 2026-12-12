@@ -48,6 +48,110 @@ namespace
     constexpr const char *kBoxArtUrl =
         "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Virtual_Boy/master/Named_Boxarts/";
 
+    // Match the actual filenames in Libretro's Virtual Boy Named_Boxarts
+    // catalogue (snapshot reviewed with this change). This is only a list
+    // of titles, not bundled artwork or a user's game metadata.
+    constexpr const char *kRemoteCoverStems[] = {
+        "3-D Tetris (USA)",
+        "Bound High (Japan) (En) (Proto)",
+        "Galactic Pinball (Japan, USA) (En)",
+        "Galactic Pinball (Japan, USA)",
+        "Golf (USA)",
+        "Hyper Fighting (World) (Aftermarket) (Unl)",
+        "Hyper Fighting (World) (Beta) (Aftermarket) (Unl)",
+        "Innsmouth no Yakata (Japan)",
+        "Insmouth no Yakata (Japan)",
+        "Jack Bros. (USA)",
+        "Jack Bros. no Meiro de Hiihoo! (Japan)",
+        "Mario Clash (Japan, USA) (En)",
+        "Mario Clash (Japan, USA)",
+        "Mario's Tennis (Japan, USA) (En)",
+        "Mario's Tennis (Japan, USA)",
+        "Nester's Funky Bowling (USA)",
+        "Niko-chan Battle (Japan) (Proto)",
+        "Panic Bomber (USA)",
+        "Red Alarm (Japan)",
+        "Red Alarm (USA)",
+        "SD Gundam - Dimension War (Japan)",
+        "SD Gundam - Dimension War (USA)",
+        "Space Invaders - Virtual Collection (Japan)",
+        "Space Pinball (Japan) (En) (Proto)",
+        "Space Squash (Japan)",
+        "StarFox (World) (Demo) (Aftermarket) (Unl)",
+        "T_E Virtual Golf (Japan)",
+        "Teleroboxer (Japan, USA) (En)",
+        "Teleroboxer (Japan, USA)",
+        "Tobidase! Panibon (Japan)",
+        "V-Tetris (Japan)",
+        "V-Tetris (USA)",
+        "Vertical Force (Japan)",
+        "Vertical Force (USA)",
+        "Virtual Bowling (Japan)",
+        "Virtual Boy Wario Land (Japan, USA) (En)",
+        "Virtual Boy Wario Land (Japan, USA)",
+        "Virtual Fishing (Japan)",
+        "Virtual Lab (Japan)",
+        "Virtual League Baseball (USA)",
+        "Virtual Pro Yakyuu '95 (Japan)",
+        "Waterworld (USA)",
+    };
+
+    std::string CoverBaseKey(std::string stem)
+    {
+        auto trim = [&stem]()
+        {
+            while (!stem.empty() && (stem.back() == ' ' || stem.back() == '\t'))
+                stem.pop_back();
+        };
+        trim();
+        while (!stem.empty() && (stem.back() == ')' || stem.back() == ']'))
+        {
+            const size_t at = stem.find_last_of(stem.back() == ')' ? '(' : '[');
+            if (at == std::string::npos) break;
+            stem.erase(at);
+            trim();
+        }
+        std::string key;
+        for (unsigned char c : stem)
+        {
+            if (c >= 'A' && c <= 'Z') key += static_cast<char>(c - 'A' + 'a');
+            else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                key += static_cast<char>(c);
+        }
+        if (key == "insmouthmansion" || key == "innsmouthmansion" || key == "insmouthnoyakata")
+            return "innsmouthnoyakata";
+        return key;
+    }
+
+    std::string RemoteCoverStem(const std::string &romStem)
+    {
+        // Exact catalogue matches win, including their region/revision.
+        const std::string folded = FoldSearch(romStem);
+        for (const char *entry : kRemoteCoverStems)
+            if (FoldSearch(entry) == folded) return entry;
+        const std::string key = CoverBaseKey(romStem);
+        const char *best = nullptr;
+        int bestScore = -1;
+        if (!key.empty())
+            for (const char *entry : kRemoteCoverStems)
+            {
+                if (CoverBaseKey(entry) != key) continue;
+                const std::string candidate = FoldSearch(entry);
+                // Prefer matching region where possible. For otherwise
+                // equivalent names prefer regular (non-beta) box art.
+                int score = 0;
+                for (const char *tag : {"usa", "japan", "world", "europe"})
+                    if (folded.find(tag) != std::string::npos && candidate.find(tag) != std::string::npos)
+                        score += 8;
+                if (candidate.find("(beta)") == std::string::npos) score += 2;
+                if (candidate.find("(en)") == std::string::npos) score += 1;
+                if (score > bestScore) { best = entry; bestScore = score; }
+            }
+        // Unknown names still get the original exact-name download attempt,
+        // so covers added to the service later aren't automatically blocked.
+        return best ? best : romStem;
+    }
+
     std::string BoxArtUrl(const std::string &name)
     {
         static constexpr char kHex[] = "0123456789ABCDEF";
@@ -937,7 +1041,7 @@ void ThumbnailLibrary::DownloadNext()
         {
             if (m_localBoxPaths.count(game.rom.name) || !WaitingForBoxArt(game.rom.name))
                 continue;
-            if (!m_platform->StartDownload(BoxArtUrl(game.rom.name)))
+            if (!m_platform->StartDownload(BoxArtUrl(RemoteCoverStem(game.rom.name))))
             {
                 m_downloadsUnavailable = true;
                 break;

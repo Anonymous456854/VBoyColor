@@ -32,8 +32,12 @@ namespace
     constexpr float kGap = 7.0f;            // between cards
     constexpr float kThumbRadius = 5.0f;    // a thumbnail's corners
     constexpr float kLabelHeight = 34.0f;   // preserve the existing row pitch and navigation
-    constexpr float kListRowHeight = 53.0f; // square 46-unit art, title, region and badges
-    constexpr float kListThumbWidth = 46.0f;
+    // Six complete rows fit in the 189-unit content viewport. Keep square
+    // artwork and readable text, using the full row width for metadata.
+    constexpr float kListRowHeight = 28.0f;
+    constexpr float kListThumbWidth = 24.0f;
+    constexpr float kListTextOffset = 34.0f;
+    constexpr float kListMetaWidth = 96.0f;
     constexpr const char *kEllipsis = "\xE2\x80\xA6";
 
     XrColor4f WithAlpha(XrColor4f c, float alpha)
@@ -229,8 +233,9 @@ void LibraryGrid::RefreshLabels(bool keepPosition)
     const UiMenuResources &r = *m_resources;
     const UiFontHandle titleFont = m_listView ? r.bodyFont : r.cardFont;
     const UiFontHandle titleBold = m_listView ? r.bodyBoldFont : r.cardBoldFont;
-    const float width = m_listView ? CardWidth() - kListThumbWidth - 40.0f
+    const float width = m_listView ? CardWidth() - kListTextOffset - 34.0f
                                   : (CardWidth() - 2.0f) / kCardTitleScale;
+    const float detailsWidth = m_listView ? CardWidth() - kListTextOffset - kListMetaWidth - 8.0f : width;
     m_titles.clear();
     m_titlesBold.clear();
     m_details.clear();
@@ -240,7 +245,7 @@ void LibraryGrid::RefreshLabels(bool keepPosition)
             m_ui->EnsureGlyphsForText(font, game.rom.name + kEllipsis);
         m_titles.push_back(Fit(titleFont, game.title, width));
         m_titlesBold.push_back(Fit(titleBold, game.title, width));
-        m_details.push_back(Fit(r.captionFont, game.details, width));
+        m_details.push_back(Fit(r.captionFont, game.details, detailsWidth));
     }
 }
 
@@ -465,12 +470,15 @@ void LibraryGrid::Draw(UiRenderer &ui, float offsetX, float offsetY, float alpha
         if (m_listView)
         {
             const UiFontHandle font = sel ? r.bodyBoldFont : r.bodyFont;
-            const float lx = tx + tw + 8.0f;
-            ui.DrawText(font, title, lx, TextY(ui, font, y + 11.0f), 1.0f, titleColor);
-            ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 23.0f), 1.0f, dim);
-            DrawMetadata(ui, r, game, lx, y + 34.0f, cardW - kListThumbWidth - 17.0f, alpha, false);
+            const float lx = x + kListTextOffset;
+            ui.DrawText(font, title, lx, TextY(ui, font, y + 8.0f), 1.0f, titleColor);
+            ui.DrawText(r.captionFont, details, lx, TextY(ui, r.captionFont, y + 20.0f), 1.0f, dim);
+            // Right-hand lane on the second line, separated from the
+            // region label. Metadata and the RGB indicator never overlap.
+            DrawMetadata(ui, r, game, x + cardW - kListMetaWidth, y + 15.75f,
+                         kListMetaWidth - 6.0f, alpha, false);
             if (game.hasPack)
-                DrawPackBadge(ui, x + cardW - 8.0f, y + (kListRowHeight - kPackH) / 2.0f, 1.0f, alpha);
+                DrawPackBadge(ui, x + cardW - 8.0f, y + (8.0f - kPackH / 2.0f), 1.0f, alpha);
         }
         else
         {

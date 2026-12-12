@@ -17,3 +17,5 @@ or certified release.
 - Successful state loading resumes silently, including via desktop hotkeys; failures remain visible.
 
 - Stable Library startup position during background metadata sorting; configurable 12/24-hour clock with Small (upstream), Medium and Large sizes, defaulting to Small and 24-hour (settings format 33).
+
+- Compact six-row List view with square artwork and separate title, region and metadata lanes; catalogue-based remote cover matching across common ROM filename suffixes. No automatic category tagging.

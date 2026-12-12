@@ -23,7 +23,7 @@ The distribution target is Windows x64, including Meta Quest connected to a Wind
 - Reversible Virtual Boy controller mode, with a first-use hardware warning and standard controller defaults. Each mode has independent saved gameplay mappings and desktop hotkeys; switching restores that mode’s settings.
 - Mode-dependent VR controller/laser toggle, offline emergency recovery, and less intrusive laser movement when navigating with buttons or sticks.
 - Start + Select menu chord consumes both buttons until release; a Select-only release opens Game details without conflicting with the chord.
-- Four-column square-card library, full-width List view, game details, typed 0–100 scores, categories, favorites, a direct sort picker, controller-accessible search and a separate ten-game Recents page. Sorting preserves the current screen position; returning from Game details follows the edited ROM.
+- Four-column square-card library, compact six-row full-width List view, game details, typed 0–100 scores, categories, favorites, a direct sort picker, controller-accessible search and a separate ten-game Recents page. Sorting preserves the current screen position; returning from Game details follows the edited ROM.
 - Manual artwork takes priority over optional downloads. Generated title-screen artwork uses a dark matte with aspect-correct pixel scaling.
 - ROM-content-based score, category and favorite metadata. Renaming the ROM does not change its identity if the bytes are unchanged.
 - Organized battery-save storage, non-overwriting legacy SRAM migration, safer individual file replacement, SRAM retry and error recovery, and protected folder copying.
@@ -70,7 +70,7 @@ Recents shows up to ten most recently played games available in the library. It 
 
 ### Artwork
 
-Put matching PNG or JPEG images in `roms/BoxArt/`, with the same filename stem as the ROM. Square images fit best. For example, `Bound High.vb` and `BoxArt/Bound High.png`. Manual artwork always wins. Settings → Library → Download box art controls optional cover downloads from the Libretro thumbnail collection. Missing covers fall back to a generated title-screen image. Some games have very small logos, menus or other imperfect captures; supply a manual cover if desired. Make thumbnails again rebuilds generated fallbacks, not manual images.
+Put matching PNG or JPEG images in `roms/BoxArt/`, with the same filename stem as the ROM. Square images fit best. For example, `Bound High.vb` and `BoxArt/Bound High.png`. Manual artwork always wins. Settings → Library → Download box art controls optional cover downloads from the Libretro thumbnail collection. Exact catalogue names take priority; known base titles also match across capitalization, punctuation and trailing region, revision or translation tags. Where multiple regional covers exist, the matching region is preferred when possible. Unknown names retain the exact-name lookup, and missing covers fall back to a generated title-screen image. Manual covers still require the exact ROM filename stem. Some games have very small logos, menus or other imperfect captures; supply a manual cover if desired. Make thumbnails again rebuilds generated fallbacks, not manual images.
 
 See `roms/BoxArt/README.txt` in the Windows ZIP (the [source instructions](assets/BoxArt-README.txt) are also in this repository).
 

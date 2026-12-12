@@ -27,6 +27,9 @@ ROM folder. Back up metadata.tsv and your covers. If choosing a
 different Games folder, create its own BoxArt subfolder.
 
 Settings > Library > Download box art governs optional remote covers.
+Known game titles can match catalogue covers despite changed trailing
+region/revision/translation tags or capitalization and punctuation.
+Manual covers still use the exact ROM filename stem.
 Make thumbnails again rebuilds generated title-screen fallbacks
 without modifying manual artwork or metadata. Generated captures
 may be imperfect; use a matching manual cover as a workaround.
